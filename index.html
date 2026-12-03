@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#15171c">
+<title>MTG Sortierer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhiges Werkzeug am Spieltisch, schnell lesbar mit einer Hand
+   IDEA: die Ablagekarte eines Sammelordners – Farbe, Seite, Platz
+   PICTURE: großes Zielfeld in der Manafarbe mit 3×3-Seitenraster
+   COLOUR and TYPE: Schiefer-Grund, Manafarben als Flächen; Cinzel Titel, Inter Text
+   LAYOUT: Scan-Knopf oben, Ziel groß darunter, Listen in Tabs */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f3,#15171c);--card:light-dark(#fff,#1e2128);--ink:light-dark(#16181d,#eceef2);--mut:light-dark(#5b616d,#9aa1ad);--line:light-dark(#d9dde3,#2d313a);--acc:light-dark(#6a3fd1,#a88bff);
+--W:#efe6c4;--U:#1f6fb5;--B:#2a2430;--R:#c8402b;--G:#2c8a4b;--M:#c79a1e;--C:#8d949d;--L:#8a6a45;--T:#7a1f4f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Cinzel,Georgia,serif;margin:0;line-height:1.1}
+h1{font-size:24px}h2{font-size:20px;margin:18px 0 8px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(4vw,12px) 0}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:6px}
+nav a{flex:none;padding:9px 12px;border-radius:10px 10px 0 0;color:var(--mut);text-decoration:none;font-weight:600;font-size:14px}
+nav a.on{color:var(--ink);background:var(--card);box-shadow:inset 0 -3px 0 var(--acc)}
+main{max-width:900px;margin:0 auto;padding:14px max(4vw,12px) 80px}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:#fff;border-color:transparent}
+.big{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:72px;font-size:19px;border-radius:18px;background:var(--acc);color:#fff;border:0}
+input,select{font:16px Inter,sans-serif;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.muted{color:var(--mut);font-size:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
+.dest{border-radius:18px;padding:18px;margin-top:14px;color:#fff;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.dest.W{color:#2a2416}
+.dest .where{font:700 clamp(26px,7vw,40px)/1.05 Cinzel,serif}
+.dest .sub{font-size:20px;font-weight:600;margin-top:6px}
+.dest .cat{opacity:.85;margin-top:2px}
+.grid9{display:grid;grid-template-columns:repeat(3,22px);gap:4px}
+.grid9 i{width:22px;height:30px;border-radius:4px;background:rgba(255,255,255,.22);display:block}
+.grid9 i.on{background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
+.info{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px 14px;margin-top:10px}
+.info b{display:block;font-size:12px;color:var(--mut);font-weight:500}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:600;background:var(--line)}
+ol.moves{padding-left:22px;margin:6px 0}ol.moves li{margin:4px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{min-height:40px;padding:6px 12px;border-radius:99px;border:2px solid transparent;color:#fff;font-weight:700}
+.chip.W{color:#2a2416}.chip.on{border-color:var(--ink)}
+.page{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:var(--card)}
+.page h3{margin:0 0 8px;font-size:15px}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.slot{min-height:54px;border-radius:8px;border:1px dashed var(--line);padding:5px 6px;font-size:12px;line-height:1.25}
+.slot.f{border-style:solid;background:light-dark(#f6f7f9,#262a33)}
+.slot small{color:var(--mut);display:block}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%}
+.st{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.5em;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.st span:last-child{text-align:right;white-space:nowrap}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.kpi b{display:block;font-size:26px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+td.n{text-align:right;white-space:nowrap}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:12px}
+#ov.on{display:flex}
+#dlg{background:var(--card);border-radius:18px;padding:18px;width:min(520px,100%);max-height:85vh;overflow:auto}
+#dlg .opts{display:grid;gap:8px;margin-top:12px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:none;z-index:30;max-width:90vw}
+.spin{width:22px;height:22px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.log li{margin:3px 0}
+label.ck{display:flex;gap:10px;align-items:center;min-height:44px}label.ck input{width:22px;height:22px;min-height:0}
+#scanv{max-width:900px;margin:0 auto;padding:12px max(4vw,12px) 80px}
+.cambox{position:relative;width:100%;aspect-ratio:3/4;max-height:68vh;background:#000;border-radius:18px;overflow:hidden}
+.cambox video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:88%;aspect-ratio:63/88;border:2px solid rgba(255,255,255,.85);border-radius:4%;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+#guide i{position:absolute;border:2px solid #ffd23f;border-radius:4px;background:rgba(255,210,63,.12)}
+#guide .z{left:2%;top:87.5%;width:50%;height:11%}#guide .t{left:5%;top:3%;width:73%;height:6%;border-style:dashed;opacity:.7}
+#status{min-height:1.5em;margin:8px 0;font-weight:600}
+.camctl{position:absolute;inset:auto 10px 10px auto}
+.camctl button{min-height:40px;background:rgba(0,0,0,.55);color:#fff;border-color:transparent}
+#camStart{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:80%;max-height:90px;padding:16px 22px}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>MTG Sortierer</h1>
+  <nav id="nav">
+    <a href="#scan">Scannen</a><a href="#ordner">Ordner</a><a href="#bulk">Bulk</a><a href="#listen">Teuer &amp; Decks</a><a href="#suche">Suche</a><a href="#statistik">Statistik</a><a href="#regeln">Regeln</a>
+  </nav>
+</header>
+<section id="scanv">
+  <div class="cambox">
+    <video id="vid" playsinline muted autoplay></video>
+    <div id="guide"><i class="t"></i><i class="z"></i></div>
+    <button id="camStart" class="big">Kamera starten</button>
+    <div class="camctl"><button id="torch" hidden>Licht</button></div>
+  </div>
+  <p id="status" class="muted" aria-live="polite">Karte so halten, dass sie den weißen Rahmen füllt. Der untere Rand mit Set-Kürzel und Nummer gehört ins gelbe Feld.</p>
+  <div class="row"><button data-a2="name">Name lesen (alte Karten)</button></div>
+  <div class="row" style="margin-top:8px"><input id="q" placeholder="Oder Namen eintippen (deutsch/englisch)" autocomplete="off"><button data-a2="search" style="flex:0 0 auto">Suchen</button></div>
+  <p id="modeTag" hidden><span class="tag">Erstbefüllung: keine Umsteckliste</span></p>
+  <div id="res"></div>
+  <div id="recent"></div>
+</section>
+<main id="main" hidden></main>
+<input type="file" id="imp" accept="application/json,.json" hidden>
+<div id="ov"><div id="dlg" role="dialog" aria-modal="true"></div></div>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const CATS=[['pw','Planeswalker'],['cre','Kreaturen'],['sor','Hexereien'],['ins','Spontanzauber'],['enc','Verzauberungen'],['art','Artefakte'],['bat','Battles'],['lnd','Länder']];
+const CATI=Object.fromEntries(CATS.map((c,i)=>[c[0],i])),CATN=Object.fromEntries(CATS);
+const TYPEMAP={Planeswalker:'pw',Creature:'cre',Sorcery:'sor',Instant:'ins',Enchantment:'enc',Artifact:'art',Battle:'bat',Land:'lnd'};
+const WUBRG=['W','U','B','R','G'];
+const CN={W:'Weiß',U:'Blau',B:'Schwarz',R:'Rot',G:'Grün',M:'Multi/Farblos',C:'Farblos',L:'Länder',T:'Teuer'};
+const BOOKS=['W','U','B','R','G','M'],BOXES=['W','U','B','R','G','M','C','L'];
+const RAR={mythic:0,rare:1,uncommon:2,common:3},RARN={mythic:'Mythic',rare:'Rare',uncommon:'Uncommon',common:'Common'};
+const DEF={minPrice:1,expensive:35,landMax:5,edhTop:2000,pps:2,cap:40,collect:false,voice:false,sound:true};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>(Number(n)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const clone=o=>JSON.parse(JSON.stringify(o));
+const slug=s=>String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,150)||'karte';
+let S=null,C={},last=null,undoStack=[];
+function freshState(){const s={cfg:{...DEF},binders:{},boxes:{},regions:{},decks:[],sets:{}};BOOKS.forEach(c=>{s.binders[c]=[{cap:null}];s.regions[c]={}});BOXES.forEach(c=>s.boxes[c]=[{cap:null}]);return s}
+
+/* ---------- Speicher (lokal im Browser) ---------- */
+const KEY='mtg-sortierer-v1';let pt=null;
+function persist(){clearTimeout(pt);pt=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({S,C}))}catch(e){toast('Speichern fehlgeschlagen – bitte Backup machen!')}},250)}
+function loadLocal(){try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&o.S){S={...freshState(),...o.S,cfg:{...DEF,...o.S.cfg}};C=o.C||{};return true}}catch(e){}return false}
+const save=()=>persist(),saveState=()=>persist(),saveCard=()=>persist();
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3500)}
+
+/* ---------- Einordnung ---------- */
+const copies=k=>(k.qty||0)+Object.values(k.decks||{}).reduce((a,b)=>a+b,0);
+const srcCols=k=>(k.cat==='lnd'?k.ci:k.colors)||[];
+function bookOf(k){const s=srcCols(k);return s.length===1?s[0]:'M'}
+function boxOf(k){if(k.dest==='lands')return'L';const s=k.colors||[];return s.length===1?s[0]:s.length>1?'M':'C'}
+const combo=a=>(a||[]).length+':'+(a||[]).map(x=>WUBRG.indexOf(x)).sort().join('');
+function regKey(k){const part=bookOf(k)==='M'&&srcCols(k).length===0?1:0;return part*8+CATI[k.cat||'art']}
+const subIdx=k=>(k.cat==='enc'&&(k.sub||[]).includes('Aura'))||(k.cat==='art'&&(k.sub||[]).includes('Vehicle'))?1:0;
+function cmpArr(a,b){for(let i=0;i<a.length;i++){if(a[i]<b[i])return-1;if(a[i]>b[i])return 1}return 0}
+const keyBinder=k=>[regKey(k),combo(srcCols(k)),subIdx(k),RAR[k.rarity]??3,k.mv||0,k.price||0,k.name];
+const keyBulk=k=>k.dest==='lands'?[combo(k.ci),k.name]:[CATI[k.cat||'art'],RAR[k.rarity]??3,k.mv||0,k.price||0,k.name];
+const regName=key=>(key>=8?'Farblos · ':'')+CATN[CATS[key%8][0]];
+
+function layoutBook(c,cards,reg){
+  const cfg=S.cfg,pps=cfg.pps,sps=9*pps,bins=S.binders[c];
+  const list=Object.values(cards).filter(k=>k.qty>0&&k.dest==='binder'&&bookOf(k)===c).sort((a,b)=>cmpArr(keyBinder(a),keyBinder(b)));
+  const groups=new Map();list.forEach(k=>{const r=regKey(k);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(k)});
+  const keys=[...groups.keys()].sort((a,b)=>a-b);
+  const pos={},pages=[],regs={},use=[];let bi=0,used=0,sheet=0;
+  for(const key of keys){
+    const arr=groups.get(key),need=Math.ceil(arr.length/sps),old=reg[key]||0,alloc=Math.max(old,need);reg[key]=alloc;
+    const cap=(bins[bi]&&bins[bi].cap)||cfg.cap;
+    if(used+alloc>cap&&used>0){bi++;used=0}
+    regs[key]={b:bi+1,start:sheet*pps+1,end:(sheet+alloc)*pps,old,alloc};
+    for(let s=0;s<alloc;s++)for(let po=0;po<pps;po++)pages.push({b:bi+1,page:(sheet+s)*pps+po+1,key,slots:Array(9).fill(null)});
+    arr.forEach((k,i)=>{const s=Math.floor(i/sps),w=i%sps,po=Math.floor(w/9),slot=w%9+1,page=(sheet+s)*pps+po+1;
+      pos[k.id]={b:bi+1,page,slot,key,rs:s,po};pages.find(p=>p.page===page).slots[slot-1]=k});
+    use[bi]=(use[bi]||0)+alloc;sheet+=alloc;used+=alloc;
+  }
+  return{pos,pages,regs,use,needNew:bi>=bins.length}
+}
+function layoutBox(c,cards){
+  const boxes=S.boxes[c];
+  const list=Object.values(cards).filter(k=>k.qty>0&&(k.dest==='bulk'||k.dest==='lands')&&boxOf(k)===c).sort((a,b)=>cmpArr(keyBulk(a),keyBulk(b)));
+  const pos={},per=[];let bi=0,n=0,prev=null;
+  for(const k of list){const cap=boxes[bi]&&boxes[bi].cap;if(cap&&n>=cap){bi++;n=0;prev=null}n++;
+    pos[k.id]={box:bi+1,n,page:Math.ceil(n/9),slot:(n-1)%9+1,prev:prev&&prev.name};(per[bi]=per[bi]||[]).push(k);prev=k}
+  return{pos,per,list}
+}
+function moveList(before,after){
+  const out=[],whole=new Set();
+  for(const key in after.regs){const a=after.regs[key],b=before.regs[key];if(b&&a.b!==b.b)whole.add(+key)}
+  const lines=[...whole].map(key=>`${regName(key)} komplett von Ordner ${before.regs[key].b} nach Ordner ${after.regs[key].b} umziehen (dort ab Seite ${after.regs[key].start}).`);
+  for(const key in after.regs){const a=after.regs[key];if(whole.has(+key))continue;
+    if(!before.regs[key])lines.push(`Neues leeres Blatt für ${regName(+key)} einheften: vor Seite ${a.start}.`);
+    else if(a.alloc>before.regs[key].alloc)lines.push(`Leeres Blatt am Ende von ${regName(+key)} einheften (nach Seite ${before.regs[key].end}).`)}
+  for(const id in after.pos){const a=after.pos[id],b=before.pos[id];if(!b||whole.has(a.key))continue;
+    if(a.b!==b.b||a.key!==b.key||a.rs!==b.rs||a.po!==b.po||a.slot!==b.slot)out.push({k:C[id]||{name:id},a,b})}
+  out.sort((x,y)=>(y.a.page-x.a.page)||(y.a.slot-x.a.slot));
+  return{lines,moves:out}
+}
+
+/* ---------- Dialoge ---------- */
+function dlg(title,text,opts,extra){return new Promise(res=>{
+  const d=$('#dlg');d.innerHTML=`<h2>${esc(title)}</h2>${text?`<p>${esc(text)}</p>`:''}${extra||''}<div class="opts">${opts.map((o,i)=>`<button data-i="${i}" class="${o[2]||''}">${esc(o[1])}</button>`).join('')}</div>`;
+  $('#ov').classList.add('on');
+  d.onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;const o=opts[+b.dataset.i];const inp=d.querySelector('input');$('#ov').classList.remove('on');d.onclick=null;res(o[0]==='__input'?(inp&&inp.value.trim()):o[0])};
+  const f=d.querySelector('input,button');f&&f.focus();
+})}
+async function askDeck(){
+  const opts=S.decks.map(n=>[n,n]);opts.push(['__input','Neuen Namen übernehmen','pri']);opts.push([null,'Abbrechen']);
+  const name=await dlg('In welches Deck?',S.decks.length?'Gespeichertes Deck antippen oder neuen Namen eingeben.':'Gib den Namen des Decks ein.',opts,'<input id="dk" placeholder="Deckname" maxlength="60">');
+  if(!name)return null;if(!S.decks.includes(name)){S.decks.push(name);S.decks.sort((a,b)=>a.localeCompare(b,'de'))}return name;
+}
+
+/* ---------- Kern: Karte ablegen ---------- */
+async function place(rec,force){
+  const id=slug(rec.name),ex=C[id],prevCard=ex?clone(ex):null,prevS=clone(S);
+  const cats=[...new Set((rec.types||[]).map(t=>TYPEMAP[t]).filter(Boolean))].sort((a,b)=>CATI[a]-CATI[b]);
+  const k=ex?clone(ex):{id,name:rec.name,printed:rec.printed||rec.name,types:rec.types||[],sub:rec.subtypes||[],colors:(rec.colors||[]).filter(x=>WUBRG.includes(x)),ci:(rec.colorIdentity||rec.colors||[]).filter(x=>WUBRG.includes(x)),rarity:rec.rarity||'common',mv:Number(rec.mv)||0,price:0,edh:null,qty:0,decks:{},prints:[],dest:null,cat:cats[0]||'art',added:Date.now()};
+  const price=Number(rec.priceEur)||0;k.price=ex?Math.max(ex.price||0,price):price;
+  if(rec.edhrecRank)k.edh=Number(rec.edhrecRank);
+  if(RAR[rec.rarity]<RAR[k.rarity])k.rarity=rec.rarity;
+  k.prints.push({set:String(rec.set||'').toUpperCase(),num:String(rec.num||''),lang:rec.lang||'',foil:!!rec.foil});
+  if(rec.set){const sc=String(rec.set).toUpperCase();if(!S.sets[sc]||(!S.sets[sc].total&&rec.setTotal))S.sets[sc]={name:rec.setName||sc,total:Number(rec.setTotal)||0}}
+  const result={k,dup:false,deck:null};
+  if(force==='deck'){const n=await askDeck();if(!n){S=prevS;return null}k.decks[n]=(k.decks[n]||0)+1;result.deck=n}
+  else if(ex&&ex.qty>0&&!force){k.qty++;result.dup=true}
+  else{
+    const isLand=cats.includes('lnd'),staple=k.edh&&k.edh<=S.cfg.edhTop;let dest;
+    if(force)dest=force;
+    else if(k.price>=S.cfg.expensive)dest='teuer';
+    else if(isLand&&k.price<=S.cfg.landMax)dest='lands';
+    else if(k.price>=S.cfg.minPrice||k.rarity==='mythic'||staple)dest='binder';
+    else dest='bulk';
+    if(dest==='bulk'&&!force&&k.rarity==='rare'){dest=await dlg('Rare in den Bulk?',`${k.printed} kostet ca. ${eur(k.price)} und ist kein Commander-Staple.`,[['bulk','Ja, in den Bulk'],['binder','Nein, in den Ordner','pri']])}
+    if(dest==='bulk'&&isLand)dest='lands';
+    if(dest==='lands'&&!isLand)dest='bulk';
+    k.dest=dest;k.cat=cats.filter(c=>c!=='lnd'||isLand)[0]||'art';
+    if(dest==='binder'&&cats.length>1){
+      const opts=cats.map(c=>{const t={...C,[id]:{...k,cat:c,qty:k.qty+1}},L=layoutBook(bookOf(t[id]),t,clone(S.regions[bookOf(t[id])]||{})),p=L.pos[id];return[c,`${CATN[c]} – Seite ${p.page}, Platz ${p.slot}`]});
+      k.cat=await dlg('Welche Kategorie?',`${k.printed} hat mehrere Typen. Wähle, wo sie einsortiert wird.`,opts);
+    }
+    k.qty++;
+  }
+  // Vorher/Nachher-Layout
+  const ctx={k,rec,prevCard,prevS};
+  if(k.dest==='binder'&&k.qty>0){const c=bookOf(k);const before=layoutBook(c,ex?{...C,[id]:prevCard}:C,clone(prevS.regions[c]||{}));const next={...C,[id]:k};const reg=clone(S.regions[c]||{});const after=layoutBook(c,next,reg);S.regions[c]=reg;ctx.before=before;ctx.after=after;ctx.book=c}
+  C[id]=k;undoStack.push({id,prevCard,prevS});if(undoStack.length>30)undoStack.shift();
+  saveCard(k);saveState();
+  last={...ctx,...result};return last;
+}
+function undo(silent){const u=undoStack.pop();if(!u)return false;S=u.prevS;if(u.prevCard){C[u.id]=u.prevCard;saveCard(u.prevCard)}else{delete C[u.id];save('cards/'+u.id,null)}saveState();if(!silent)toast('Rückgängig gemacht');last=null;return true}
+
+/* ---------- Scryfall ---------- */
+const LANG={EN:'en',DE:'de',FR:'fr',IT:'it',ES:'es',SP:'es',PT:'pt',JP:'ja',JA:'ja',RU:'ru',KO:'ko'};
+const sfCache=new Map();let sfLast=0;
+async function sf(path){
+  if(sfCache.has(path)){const v=sfCache.get(path);if(v===null)throw 404;return v}
+  const wait=Math.max(0,sfLast+110-Date.now());if(wait)await new Promise(r=>setTimeout(r,wait));sfLast=Date.now();
+  const r=await fetch('https://api.scryfall.com'+path,{headers:{Accept:'application/json'}});
+  if(r.status===404){sfCache.set(path,null);throw 404}
+  if(!r.ok)throw r.status;const j=await r.json();sfCache.set(path,j);return j;
+}
+function toRec(en,loc){
+  const f=(en.card_faces&&en.card_faces[0])||{};
+  const tl=String(en.type_line||f.type_line||'').split('//')[0];const parts=tl.split('—');
+  const types=parts[0].trim().split(/\s+/).filter(w=>TYPEMAP[w]);const sub=(parts[1]||'').trim().split(/\s+/).filter(Boolean);
+  const p=en.prices||{};const pe=parseFloat(p.eur),pf=parseFloat(p.eur_foil),pu=parseFloat(p.usd);
+  const price=!isNaN(pe)?pe:!isNaN(pf)?pf:!isNaN(pu)?Math.round(pu*0.93*100)/100:0;
+  const lf=loc&&loc.card_faces&&loc.card_faces[0];
+  return{name:en.name,printed:(loc&&(loc.printed_name||(lf&&lf.printed_name)))||String(en.name).split(' // ')[0],lang:(loc&&loc.lang)||'en',
+    set:en.set,setName:en.set_name,num:en.collector_number,types,subtypes:sub,colors:en.colors||f.colors||[],colorIdentity:en.color_identity||[],
+    rarity:en.rarity==='special'||en.rarity==='bonus'?'mythic':en.rarity,mv:en.cmc||0,priceEur:price,edhrecRank:en.edhrec_rank||null,foil:false,priceSrc:isNaN(pe)?'ca.':'live'};
+}
+async function withSet(rec){
+  const sc=String(rec.set).toUpperCase();
+  if(!S.sets[sc]||!S.sets[sc].total){try{const s=await sf('/sets/'+rec.set);rec.setTotal=s.printed_size||s.card_count;rec.setName=s.name}catch(e){}}
+  return rec;
+}
+async function bySetNum(set,num,lang){
+  set=set.toLowerCase();let en;try{en=await sf(`/cards/${set}/${num}`)}catch(e){return null}
+  let loc=null;if(lang&&lang!=='en'){try{loc=await sf(`/cards/${set}/${num}/${lang}`)}catch(e){}}
+  return withSet(toRec(en,loc));
+}
+async function byName(q){
+  q=q.trim();if(q.length<3)return null;
+  try{return await withSet(toRec(await sf('/cards/named?fuzzy='+encodeURIComponent(q)),null))}catch(e){}
+  try{const r=await sf('/cards/search?include_multilingual=true&q='+encodeURIComponent(q));const c=r.data&&r.data[0];if(!c)return null;
+    let en=c;if(c.lang!=='en'){try{en=await sf(`/cards/${c.set}/${c.collector_number}`)}catch(e){}}
+    return withSet(toRec(en,c.lang!=='en'?c:null))}catch(e){return null}
+}
+function variants(s){const v=[s,s.replace(/0/g,'O'),s.replace(/O/g,'0'),s.replace(/1/g,'I'),s.replace(/I/g,'1'),s.replace(/5/g,'S'),s.replace(/8/g,'B')];return[...new Set(v)]}
+function parseCode(text){
+  const t=String(text).toUpperCase().replace(/[^A-Z0-9\/•·.\-\s*]/g,' ');
+  const lm=t.match(/\b([A-Z0-9]{3,5})\s*[•·.\-*]?\s*(EN|DE|FR|IT|ES|SP|PT|JP|JA|RU|KO)\b/);if(!lm)return null;
+  const rest=t.replace(lm[0],' ').replace(/O(?=\d)|(?<=\d)O/g,'0');
+  const nm=rest.match(/\b(\d{1,4})\s*(?:\/\s*\d{1,4})?(?:\s*[CURMSLTP]\b)?/);if(!nm)return null;
+  const num=String(parseInt(nm[1],10));if(num==='0'||num==='NaN')return null;
+  return{set:lm[1],lang:LANG[lm[2]]||'en',num,key:lm[1]+'-'+num+'-'+lm[2]};
+}
+
+/* ---------- Kamera + Texterkennung ---------- */
+let worker=null,running=false,stream=null,lock=null,misses=0,prevKey=null,dialogOpen=false,actx=null;
+const ZONE=[0.02,0.875,0.52,0.985],TZONE=[0.05,0.03,0.78,0.09];
+function grab(z,scaleMax){
+  const v=$('#vid'),g=$('#guide');const vb=v.getBoundingClientRect(),gb=g.getBoundingClientRect();const vw=v.videoWidth,vh=v.videoHeight;if(!vw)return null;
+  const sc=Math.max(vb.width/vw,vb.height/vh),ox=(vb.width-vw*sc)/2,oy=(vb.height-vh*sc)/2;
+  const x=(gb.left-vb.left+z[0]*gb.width-ox)/sc,y=(gb.top-vb.top+z[1]*gb.height-oy)/sc,w=(z[2]-z[0])*gb.width/sc,h=(z[3]-z[1])*gb.height/sc;
+  const up=Math.min(scaleMax,1400/w),cv=document.createElement('canvas');cv.width=Math.round(w*up);cv.height=Math.round(h*up);
+  const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(v,x,y,w,h,0,0,cv.width,cv.height);
+  const id=cx.getImageData(0,0,cv.width,cv.height),d=id.data;let mn=255,mx=0,sum=0;
+  for(let i=0;i<d.length;i+=4){const l=0.3*d[i]+0.59*d[i+1]+0.11*d[i+2];d[i]=l;sum+=l;if(l<mn)mn=l;if(l>mx)mx=l}
+  const inv=sum/(d.length/4)<128,rg=Math.max(1,mx-mn);
+  for(let i=0;i<d.length;i+=4){let l=(d[i]-mn)*255/rg;if(inv)l=255-l;d[i]=d[i+1]=d[i+2]=l}
+  cx.putImageData(id,0,0);return cv;
+}
+async function ocr(cv,codeMode){
+  await worker.setParameters(codeMode?{tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/•.- ',tessedit_pageseg_mode:'6'}:{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'});
+  const r=await worker.recognize(cv);return r.data.text||'';
+}
+function status(t){$('#status').textContent=t}
+async function startCam(){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Dieser Browser erlaubt keine Kamera.');return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){status('Kamera nicht erlaubt. Bitte in den Browser-Einstellungen freigeben.');return}
+  const v=$('#vid');v.srcObject=stream;await v.play().catch(()=>{});
+  try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  $('#camStart').hidden=true;$('#torch').hidden=false;
+  if(!worker){status('Lade Texterkennung (einmalig) …');try{worker=await Tesseract.createWorker('eng')}catch(e){status('Texterkennung konnte nicht geladen werden. Internet prüfen.');return}}
+  running=true;status('Karte in den Rahmen halten – unterer Rand ins gelbe Feld.');loop();
+}
+async function loop(){
+  if(!running)return;
+  if(view()==='scan'&&!busy&&!dialogOpen&&!document.hidden){try{await tick()}catch(e){}}
+  setTimeout(loop,350);
+}
+async function tick(){
+  const cv=grab(ZONE,3);if(!cv)return;
+  const p=parseCode(await ocr(cv,true));
+  if(lock){if(!p){if(++misses>=2){lock=null;prevKey=null;status('Bereit – nächste Karte.')}}else{misses=0;if(p.key!==lock&&p.key===prevKey){lock=null}else{prevKey=p.key;return}}}
+  if(!p){prevKey=null;return}
+  if(p.key!==prevKey){prevKey=p.key;status(`Lese … ${p.set} ${p.num}`);return}
+  busy=true;status(`Suche ${p.set} ${p.num} …`);
+  let rec=null;for(const s of variants(p.set)){rec=await bySetNum(s,p.num,p.lang);if(rec)break}
+  busy=false;
+  if(!rec){status(`${p.set} ${p.num} nicht gefunden – Karte etwas näher oder „Name lesen“.`);prevKey=null;return}
+  await handle(rec,p.key);
+}
+async function handle(rec,key){
+  busy=true;dialogOpen=true;
+  try{await place(rec)}finally{dialogOpen=false;busy=false}
+  lock=key||'manual';misses=0;prevKey=key||null;beep();announce();render();
+  status('Abgelegt. Karte wegnehmen, dann die nächste drunter halten.');
+}
+function beep(){if(!S.cfg.sound||!actx)return;try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=0.15;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+0.12)}catch(e){}}
+async function readName(){
+  if(!worker||!running){toast('Erst Kamera starten.');return}
+  busy=true;status('Lese Kartennamen …');let rec=null;
+  try{const cv=grab(TZONE,2.5);const txt=(await ocr(cv,false)).replace(/[^\p{L}\s,'\-]/gu,' ').replace(/\s+/g,' ').trim();status('Gelesen: '+txt);rec=await byName(txt)}catch(e){}
+  busy=false;
+  if(!rec){toast('Name nicht erkannt – bitte eintippen.');return}
+  await handle(rec,null);
+}
+async function toggleTorch(){try{const tr=stream.getVideoTracks()[0];toggleTorch.on=!toggleTorch.on;await tr.applyConstraints({advanced:[{torch:toggleTorch.on}]})}catch(e){toast('Licht wird von diesem Handy nicht unterstützt.')}}
+
+/* ---------- Ansichten ---------- */
+const view=()=>((location.hash||'#scan').slice(1));
+let selBook='U',selBox='U',busy=false;
+function render(){
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+view()));
+  const v=view(),m=$('#main'),sc=$('#scanv');
+  if(v==='scan'||!['ordner','bulk','listen','statistik','regeln','suche'].includes(v)){sc.hidden=false;m.hidden=true;
+    $('#res').innerHTML=last?destHTML(last):'';
+    const recent=Object.values(C).sort((a,b)=>(b.added||0)-(a.added||0)).slice(0,6);
+    $('#recent').innerHTML=recent.length?`<h2>Zuletzt</h2><ul class="log">${recent.map(k=>`<li>${esc(k.printed)} <span class="muted">· ${esc(k.dest==='binder'&&k.qty?'Ordner '+CN[bookOf(k)]:k.dest==='teuer'?'Teuer':k.dest&&k.qty?'Bulk '+CN[boxOf(k)]:'Deck')}</span></li>`).join('')}</ul>`:'';
+    $('#modeTag').hidden=!S.cfg.collect;return}
+  sc.hidden=true;m.hidden=false;
+  m.innerHTML=v==='ordner'?vOrdner():v==='bulk'?vBulk():v==='listen'?vListen():v==='statistik'?vStats():v==='suche'?vSuche():vRegeln();
+}
+
+function destHTML(L){
+  const k=L.k;let cls='T',where='',sub='',cat='',grid='';
+  if(L.deck){cls='M';where=`Deck „${esc(L.deck)}“`;sub='Gespeichert als Deck-Karte'}
+  else if(k.dest==='binder'){const c=L.book,p=L.after.pos[k.id];cls=c;where=`Ordner ${esc(CN[c])} ${p.b}`;sub=`Seite ${p.page} · Platz ${p.slot}`;cat=esc(regName(p.key));
+    grid=`<div class="grid9" aria-hidden="true">${Array.from({length:9},(_,i)=>`<i class="${i+1===p.slot?'on':''}"></i>`).join('')}</div>`}
+  else if(k.dest==='teuer'){cls='T';where='Teuer-Kiste';sub='In einen Toploader stecken'}
+  else{const c=boxOf(k),Lb=layoutBox(c,C),p=Lb.pos[k.id];cls=c;where=`Bulk ${esc(CN[c])} · Box ${p.box}`;sub=`Nr. ${p.n} (Seite ${p.page}, Platz ${p.slot})`;cat=p.prev?`hinter „${esc(p.prev)}“`:'ganz vorne'}
+  let h=`<div class="dest ${cls}" style="background:var(--${cls})"><div><div class="where">${where}</div><div class="sub">${sub}</div>${cat?`<div class="cat">${cat}</div>`:''}${L.dup?'<div class="cat">Duplikat – gleiches Fach wie die vorhandene Karte</div>':''}</div>${grid}</div>`;
+  const pr=k.prints[k.prints.length-1]||{};
+  h+=`<div class="panel"><div class="row" style="justify-content:space-between"><strong style="font-size:18px">${esc(k.printed)}</strong>${k.printed!==k.name?`<span class="muted">${esc(k.name)}</span>`:''}</div>
+  <div class="info"><div><b>Set / Nr.</b>${esc(pr.set)} ${esc(pr.num)} ${pr.lang?'· '+esc(pr.lang):''}</div><div><b>Seltenheit</b>${esc(RARN[k.rarity]||k.rarity)}</div><div><b>Manawert</b>${esc(k.mv)}</div>
+  <div><b>Preis</b>${eur(k.price)}${L.rec&&L.rec.priceSrc==='ca.'?' (aus USD)':''}</div><div><b>EDHREC-Rang</b>${k.edh?'~'+esc(k.edh):'–'}</div><div><b>Anzahl</b>${k.qty} + ${copies(k)-k.qty} in Decks</div></div>
+  <div class="row" style="margin-top:12px">
+   ${k.dest!=='binder'||L.deck?'<button data-a="binder">Trotzdem in den Ordner</button>':''}${k.dest==='binder'&&!L.deck?'<button data-a="bulk">Doch in den Bulk</button>':''}
+   <button data-a="deck">In einem Deck</button><button data-a="price">Preis ändern</button><button data-a="undo">Rückgängig</button>
+   <a class="btn" href="https://scryfall.com/search?q=${encodeURIComponent('!"'+k.name+'"')}" target="_blank" rel="noopener">Auf Scryfall prüfen</a></div></div>`;
+  if(L.after&&!S.cfg.collect){const ml=moveList(L.before,L.after);if(ml.lines.length||ml.moves.length){
+    h+=`<div class="panel"><h2 style="margin-top:0">Umstecken</h2><p class="muted">Von hinten nach vorne arbeiten, dann ist der Platz immer frei.</p><ol class="moves">${ml.lines.map(l=>`<li><strong>${esc(l)}</strong></li>`).join('')}${ml.moves.slice(0,40).map(m=>`<li>${esc(m.k.printed||m.k.name)}: S.${m.b.page} P.${m.b.slot} → S.${m.a.page} P.${m.a.slot}</li>`).join('')}</ol>${ml.moves.length>40?`<p class="muted">… und ${ml.moves.length-40} weitere.</p>`:''}</div>`}}
+  if(L.after&&L.after.needNew)h+=`<div class="panel"><strong>Ordner ${esc(CN[L.book])} ist voll.</strong> Lege unter „Ordner“ einen weiteren an.</div>`;
+  return h;
+}
+function binderValue(L,b){return L.pages.filter(p=>p.b===b).reduce((s,p)=>s+p.slots.reduce((t,k)=>t+(k?k.price*k.qty:0),0),0)}
+function vOrdner(){
+  const L=layoutBook(selBook,C,clone(S.regions[selBook]||{})),bins=S.binders[selBook];
+  let h=`<div class="chips">${BOOKS.map(c=>`<button class="chip ${c} ${c===selBook?'on':''}" style="background:var(--${c})" data-book="${c}">${esc(CN[c])}</button>`).join('')}</div>`;
+  const nb=Math.max(bins.length,...L.pages.map(p=>p.b));
+  for(let b=1;b<=nb;b++){
+    const pg=L.pages.filter(p=>p.b===b),cards=pg.reduce((s,p)=>s+p.slots.reduce((t,k)=>t+(k?k.qty:0),0),0),usedSlots=pg.reduce((s,p)=>s+p.slots.filter(Boolean).length,0);
+    const cap=(bins[b-1]&&bins[b-1].cap)||S.cfg.cap,sheets=L.use[b-1]||0,free=pg.length*9-usedSlots,rest=(cap-sheets)*9*S.cfg.pps;
+    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Ordner ${esc(CN[selBook])} ${b}</h2>${b===nb?`<button data-full="${b}">Ordner voll → neuer Ordner</button>`:''}</div>
+    <div class="info"><div><b>Karten</b>${cards}</div><div><b>Wert</b>${eur(binderValue(L,b))}</div><div><b>Freie Plätze (Puffer)</b>${free}</div><div><b>Blätter</b>${sheets} / ${(bins[b-1]&&bins[b-1].cap)?cap:cap+' (geschätzt)'}</div><div><b>Platz für weitere Blätter</b>${Math.max(0,rest)} Slots</div></div></div>`;
+    let lastKey=-1;
+    for(const p of pg){h+=`<div class="page"><h3>Seite ${p.page} · ${esc(regName(p.key))}${p.key!==lastKey?'':''}</h3><div class="slots">${p.slots.map((k,i)=>k?`<div class="slot f"><small>${i+1}</small>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</div>`:`<div class="slot"><small>${i+1}</small>frei</div>`).join('')}</div></div>`;lastKey=p.key}
+    if(!pg.length)h+='<p class="muted">Noch leer.</p>';
+  }
+  return h;
+}
+function vBulk(){
+  const L=layoutBox(selBox,C),boxes=S.boxes[selBox];
+  let h=`<div class="chips">${BOXES.map(c=>`<button class="chip ${c} ${c===selBox?'on':''}" style="background:var(--${c})" data-box="${c}">${esc(CN[c])}</button>`).join('')}</div>`;
+  const nb=Math.max(boxes.length,L.per.length);
+  for(let b=1;b<=nb;b++){const arr=L.per[b-1]||[],cnt=arr.reduce((s,k)=>s+k.qty,0),val=arr.reduce((s,k)=>s+k.price*k.qty,0);
+    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Bulk ${esc(CN[selBox])} · Box ${b}</h2>${b===nb?`<button data-boxfull="${b}">Box voll → neue Box</button>`:''}</div>
+    <div class="info"><div><b>Karten</b>${cnt}</div><div><b>Wert</b>${eur(val)}</div></div>
+    ${arr.length?`<table><tbody>${arr.map(k=>{const p=L.pos[k.id];return`<tr><td class="n">${p.n}</td><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">S.${p.page} P.${p.slot}</td></tr>`}).join('')}</tbody></table>`:'<p class="muted">Leer.</p>'}</div>`}
+  return h;
+}
+function vListen(){
+  const t=Object.values(C).filter(k=>k.qty>0&&k.dest==='teuer').sort((a,b)=>b.price-a.price);
+  let h=`<h2>Teuer-Kiste</h2>${t.length?`<table><tbody>${t.map(k=>`<tr><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">${eur(k.price)}</td></tr>`).join('')}</tbody></table><p class="muted">Gesamt ${eur(t.reduce((s,k)=>s+k.price*k.qty,0))}</p>`:'<p class="muted">Noch leer.</p>'}<h2>Decks</h2>`;
+  if(!S.decks.length)h+='<p class="muted">Noch keine Decks.</p>';
+  for(const d of S.decks){const ks=Object.values(C).filter(k=>k.decks&&k.decks[d]);h+=`<div class="panel"><strong>${esc(d)}</strong> <span class="muted">· ${ks.reduce((s,k)=>s+k.decks[d],0)} Karten · ${eur(ks.reduce((s,k)=>s+k.price*k.decks[d],0))}</span><ul>${ks.map(k=>`<li>${esc(k.printed)}${k.decks[d]>1?` ×${k.decks[d]}`:''}</li>`).join('')}</ul></div>`}
+  return h;
+}
+function statRows(obj,total,colorFn){return Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="st"><span>${esc(n)}</span><div class="bar"><i style="width:${total?v/total*100:0}%;background:${colorFn(n)}"></i></div><span>${v} · ${total?Math.round(v/total*100):0} %</span></div>`).join('')}
+function vStats(){
+  const all=Object.values(C);let n=0,val=0;const col={},cat={},sets={};
+  const cname={W:'Weiß',U:'Blau',B:'Schwarz',R:'Rot',G:'Grün'},cvar={Weiß:'W',Blau:'U',Schwarz:'B',Rot:'R',Grün:'G',Multicolor:'M',Farblos:'C'};
+  for(const k of all){const q=copies(k);n+=q;val+=q*k.price;const cs=k.colors||[];const cn=cs.length===1?cname[cs[0]]:cs.length?'Multicolor':'Farblos';col[cn]=(col[cn]||0)+q;const ct=CATN[k.cat]||'Sonstige';cat[ct]=(cat[ct]||0)+q;
+    for(const p of k.prints||[]){if(!p.set)continue;(sets[p.set]=sets[p.set]||new Set()).add(p.num||k.id)}}
+  const where={};for(const k of all){const q=k.qty;if(!q)continue;const w=k.dest==='binder'?'Ordner':k.dest==='teuer'?'Teuer-Kiste':'Bulk';where[w]=(where[w]||0)+q*k.price}
+  const books=BOOKS.map(c=>{const L=layoutBook(c,C,clone(S.regions[c]||{}));const nb=Math.max(S.binders[c].length,...L.pages.map(p=>p.b));return Array.from({length:nb},(_,i)=>[`Ordner ${CN[c]} ${i+1}`,binderValue(L,i+1)])}).flat();
+  return `<div class="kpi"><div><span class="muted">Karten gesamt</span><b>${n}</b></div><div><span class="muted">Wert gesamt (geschätzt)</span><b>${eur(val)}</b></div><div><span class="muted">Verschiedene Karten</span><b>${all.length}</b></div></div>
+  <h2>Wert je Ordner</h2><table><tbody>${books.map(([a,v])=>`<tr><td>${esc(a)}</td><td class="n">${eur(v)}</td></tr>`).join('')}${Object.entries(where).filter(([w])=>w!=='Ordner').map(([w,v])=>`<tr><td>${esc(w)}</td><td class="n">${eur(v)}</td></tr>`).join('')}</tbody></table>
+  <h2>Farben</h2>${statRows(col,n,x=>`var(--${cvar[x]||'C'})`)}
+  <h2>Kartentypen</h2>${statRows(cat,n,()=>'var(--acc)')}
+  <h2>Editionen</h2>${Object.keys(sets).length?`<table><tbody>${Object.entries(sets).sort((a,b)=>b[1].size-a[1].size).map(([s,set])=>{const t=(S.sets[s]||{}).total;return`<tr><td>${esc((S.sets[s]||{}).name||s)} <span class="muted">${esc(s)}</span></td><td class="n">${set.size} / ${t||'?'}${t?` · ${Math.round(set.size/t*100)} %`:''}</td></tr>`}).join('')}</tbody></table>`:'<p class="muted">Noch keine Karten.</p>'}
+  <p class="muted">Preise: Cardmarket-Trend über Scryfall, Stand beim Scannen.</p>`;
+}
+function vRegeln(){const c=S.cfg;
+  return `<div class="panel"><h2 style="margin-top:0">Grenzen</h2>
+  <div class="info"><label><b>Ordner ab (€)</b><input type="number" step="0.1" data-cfg="minPrice" value="${c.minPrice}"></label><label><b>Teuer-Kiste ab (€)</b><input type="number" data-cfg="expensive" value="${c.expensive}"></label><label><b>Länder in den Ordner ab (€)</b><input type="number" data-cfg="landMax" value="${c.landMax}"></label><label><b>Staple bis EDHREC-Rang</b><input type="number" data-cfg="edhTop" value="${c.edhTop}"></label></div></div>
+  <div class="panel"><h2 style="margin-top:0">Ordner</h2><div class="info"><label><b>Seiten je Blatt</b><select data-cfg="pps"><option value="2" ${c.pps==2?'selected':''}>2 (18-Pocket, beidseitig)</option><option value="1" ${c.pps==1?'selected':''}>1 (nur Vorderseite)</option></select></label><label><b>Blätter je Ordner (Standard)</b><input type="number" data-cfg="cap" value="${c.cap}"></label></div>
+  <p class="muted">Jede Kategorie beginnt auf einem neuen Blatt. Der Rest des Blatts ist ihr Puffer. Ist er voll, heftest du ein leeres Blatt ein, und keine andere Karte bewegt sich.</p></div>
+  <div class="panel"><h2 style="margin-top:0">Scannen</h2>
+  <label class="ck"><input type="checkbox" data-cfg="collect" ${c.collect?'checked':''}> Erstbefüllung: nur Ziel zeigen, keine Umsteckliste</label>
+  <label class="ck"><input type="checkbox" data-cfg="sound" ${c.sound?'checked':''}> Piepton bei erkannter Karte</label>
+  <label class="ck"><input type="checkbox" data-cfg="voice" ${c.voice?'checked':''}> Ziel ansagen</label></div>
+  <div class="panel"><h2 style="margin-top:0">Backup &amp; Export</h2><p class="muted">Deine Sammlung liegt nur in diesem Browser. Speichere regelmäßig ein Backup.</p>
+  <div class="row"><button data-a="backup" class="pri">Backup speichern</button><label class="btn" for="imp" style="display:flex;align-items:center;justify-content:center">Backup laden</label><button data-a="csv">CSV-Datei</button></div>
+  <p class="muted">${Object.keys(C).length} verschiedene Karten gespeichert.</p></div>
+  <p class="muted">Kartendaten und Preise: Scryfall (Cardmarket-Trend in Euro). Diese App ist nicht mit Wizards of the Coast verbunden.</p>`}
+
+/* ---------- Suche ---------- */
+const SQ={q:'',cat:'',col:'',where:'',rar:'',sort:'std'};
+const colGroup=k=>{const c=k.cat==='lnd'?(k.ci||[]):(k.colors||[]);return c.length===1?c[0]:c.length?'M':'C'};
+const COLORDER={W:0,U:1,B:2,R:3,G:4,M:5,C:6};
+const norm=s=>String(s||'').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g,'');
+function locations(){
+  const m={};
+  for(const c of BOOKS){const L=layoutBook(c,C,clone(S.regions[c]||{}));for(const id in L.pos){const p=L.pos[id];m[id]=`Ordner ${CN[c]} ${p.b} · S.${p.page} P.${p.slot}`}}
+  for(const c of BOXES){const L=layoutBox(c,C);for(const id in L.pos){const p=L.pos[id];m[id]=`Bulk ${CN[c]} Box ${p.box} · Nr. ${p.n}`}}
+  for(const k of Object.values(C))if(k.qty>0&&k.dest==='teuer')m[k.id]='Teuer-Kiste';
+  return m;
+}
+function searchResults(){
+  const q=norm(SQ.q).trim();
+  let list=Object.values(C).filter(k=>copies(k)>0);
+  if(q)list=list.filter(k=>norm(k.printed).includes(q)||norm(k.name).includes(q));
+  if(SQ.cat)list=list.filter(k=>k.cat===SQ.cat||(k.types||[]).some(t=>TYPEMAP[t]===SQ.cat));
+  if(SQ.col)list=list.filter(k=>colGroup(k)===SQ.col);
+  if(SQ.rar)list=list.filter(k=>k.rarity===SQ.rar);
+  if(SQ.where)list=list.filter(k=>SQ.where==='deck'?Object.keys(k.decks||{}).length:k.qty>0&&(SQ.where==='bulk'?(k.dest==='bulk'||k.dest==='lands'):k.dest===SQ.where));
+  const starts=k=>q&&(norm(k.printed).startsWith(q)||norm(k.name).startsWith(q))?0:1;
+  const std=k=>[COLORDER[colGroup(k)],...keyBinder(k)];
+  const cmp={name:(a,b)=>a.printed.localeCompare(b.printed,'de'),price:(a,b)=>b.price-a.price,mv:(a,b)=>(a.mv-b.mv)||a.printed.localeCompare(b.printed,'de'),std:(a,b)=>cmpArr(std(a),std(b))}[SQ.sort];
+  return list.sort((a,b)=>(starts(a)-starts(b))||cmp(a,b));
+}
+function searchHTML(){
+  const res=searchResults(),loc=locations(),n=res.reduce((s,k)=>s+copies(k),0),val=res.reduce((s,k)=>s+copies(k)*k.price,0);
+  const sug=SQ.q.trim()?res.slice(0,6):[];
+  return `${sug.length?`<div class="chips">${sug.map(k=>`<button class="tag" data-sug="${esc(k.printed)}">${esc(k.printed)}${k.printed!==k.name?` <span class="muted">${esc(k.name)}</span>`:''}</button>`).join('')}</div>`:''}
+  <p class="muted">${res.length} Treffer · ${n} Karten · ${eur(val)}</p>
+  ${res.length?`<table><tbody>${res.slice(0,300).map(k=>`<tr><td><strong>${esc(k.printed)}</strong>${k.printed!==k.name?`<br><span class="muted">${esc(k.name)}</span>`:''}<br><span class="muted">${esc(loc[k.id]||'')}${Object.keys(k.decks||{}).length?' · Deck: '+esc(Object.keys(k.decks).join(', ')):''}</span></td><td class="n">${esc(k.mv)} MV<br>${esc(RARN[k.rarity]||'')}</td><td class="n">${eur(k.price)}<br>×${copies(k)}</td></tr>`).join('')}</tbody></table>${res.length>300?'<p class="muted">Nur die ersten 300 – Suche weiter eingrenzen.</p>':''}`:'<p class="muted">Keine Karten gefunden.</p>'}`;
+}
+function vSuche(){
+  const sel=(k,opts)=>`<select data-sq="${k}">${opts.map(([v,l])=>`<option value="${v}" ${SQ[k]===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<input id="sq" type="search" placeholder="Kartenname, deutsch oder englisch" value="${esc(SQ.q)}" autocomplete="off">
+  <div class="info" style="margin-top:8px">
+   <label><b>Typ</b>${sel('cat',[['','Alle'],...CATS])}</label>
+   <label><b>Farbe</b>${sel('col',[['','Alle'],['W','Weiß'],['U','Blau'],['B','Schwarz'],['R','Rot'],['G','Grün'],['M','Multicolor'],['C','Farblos']])}</label>
+   <label><b>Seltenheit</b>${sel('rar',[['','Alle'],['mythic','Mythic'],['rare','Rare'],['uncommon','Uncommon'],['common','Common']])}</label>
+   <label><b>Ablage</b>${sel('where',[['','Alle'],['binder','Ordner'],['bulk','Bulk'],['teuer','Teuer-Kiste'],['deck','Decks']])}</label>
+   <label><b>Sortierung</b>${sel('sort',[['std','Wie im Ordner'],['name','Name'],['price','Preis'],['mv','Manakosten']])}</label>
+  </div><div id="sres">${searchHTML()}</div>`;
+}
+document.addEventListener('input',e=>{if(e.target.id==='sq'){SQ.q=e.target.value;$('#sres').innerHTML=searchHTML()}});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.sq;if(k){SQ[k]=e.target.value;$('#sres').innerHTML=searchHTML()}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sug]');if(b){SQ.q=b.dataset.sug;$('#sq').value=SQ.q;$('#sres').innerHTML=searchHTML()}});
+
+/* ---------- Ereignisse ---------- */
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+const today=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.id==='camStart')return startCam();
+  if(t.id==='torch')return toggleTorch();
+  if(t.dataset.a2==='name')return readName();
+  if(t.dataset.a2==='search'){const q=$('#q').value;if(!q.trim())return;busy=true;status('Suche „'+q+'“ …');const rec=await byName(q);busy=false;if(!rec){toast('Nichts gefunden.');status('');return}$('#q').value='';return handle(rec,null)}
+  if(t.dataset.book){selBook=t.dataset.book;render();return}
+  if(t.dataset.box){selBox=t.dataset.box;render();return}
+  if(t.dataset.full){const c=selBook,L=layoutBook(c,C,clone(S.regions[c]||{})),b=+t.dataset.full;S.binders[c][b-1]={cap:L.use[b-1]||1};S.binders[c].push({cap:null});persist();toast(`Ordner ${CN[c]} ${b+1} angelegt`);render();return}
+  if(t.dataset.boxfull){const c=selBox,L=layoutBox(c,C),b=+t.dataset.boxfull;S.boxes[c][b-1]={cap:(L.per[b-1]||[]).length||1};S.boxes[c].push({cap:null});persist();toast(`Box ${CN[c]} ${b+1} angelegt`);render();return}
+  const a=t.dataset.a;if(!a)return;
+  if(a==='csv')return csv();
+  if(a==='backup'){download(`mtg-backup-${today()}.json`,JSON.stringify({S,C}),'application/json');return}
+  if(!last)return;const rec=last.rec;
+  dialogOpen=true;
+  try{
+    if(a==='undo'){undo();lock=null}
+    else if(a==='price'){const v=await dlg('Preis ändern','Preis in Euro.',[['__input','Übernehmen','pri'],[null,'Abbrechen']],`<input id="pi" type="number" step="0.01" inputmode="decimal" value="${last.k.price}">`);if(v!=null&&v!==''){undo(true);await place({...rec,priceEur:parseFloat(String(v).replace(',','.'))})}}
+    else if(a==='binder'||a==='bulk'||a==='deck'){undo(true);const r=await place(rec,a);if(!r)await place(rec);announce()}
+  }finally{dialogOpen=false}
+  render();
+});
+document.addEventListener('change',async e=>{
+  const el=e.target;
+  if(el.dataset.cfg){const k=el.dataset.cfg;S.cfg[k]=el.type==='checkbox'?el.checked:Number(el.value);persist();toast('Gespeichert');return}
+  if(el.id==='imp'&&el.files[0]){try{const o=JSON.parse(await el.files[0].text());if(!o.S||!o.C)throw 0;
+    dialogOpen=true;const ok=await dlg('Backup laden?',`Das ersetzt die Sammlung in diesem Browser durch das Backup (${Object.keys(o.C).length} verschiedene Karten).`,[['y','Ja, laden','pri'],[null,'Abbrechen']]);dialogOpen=false;
+    if(ok){S={...freshState(),...o.S,cfg:{...DEF,...o.S.cfg}};C=o.C;last=null;undoStack=[];persist();toast('Backup geladen');render()}}
+    catch(_){dialogOpen=false;toast('Das ist keine gültige Backup-Datei.')}el.value=''}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q'){e.preventDefault();document.querySelector('[data-a2=search]').click()}});
+function announce(){if(!S.cfg.voice||!last)return;try{const el=document.querySelector('.dest');if(!el)return;const u=new SpeechSynthesisUtterance(el.innerText.replace(/\n+/g,'. '));u.lang='de-DE';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(_){}}
+function csv(){const rows=[['Name','Aufgedruckt','Ablage','Farbe','Kategorie','Seltenheit','Manawert','Preis','Anzahl','Decks','Sets']];
+  for(const k of Object.values(C))rows.push([k.name,k.printed,k.dest||'deck',k.dest==='binder'?bookOf(k):boxOf(k),CATN[k.cat],k.rarity,k.mv,String(k.price).replace('.',','),k.qty,Object.entries(k.decks||{}).map(([d,n])=>d+':'+n).join(' '),(k.prints||[]).map(p=>p.set+' '+p.num).join(' ')]);
+  download(`mtg-sammlung-${today()}.csv`,'﻿'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n'),'text/csv')}
+window.addEventListener('hashchange',render);
+
+/* ---------- Start ---------- */
+S=freshState();loadLocal();
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+render();
+
+}
+</script>
+</body>
+</html>
