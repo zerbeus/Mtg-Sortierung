@@ -71,6 +71,8 @@ td.n{text-align:right;white-space:nowrap}
 #ov.on{display:flex}
 #dlg{background:var(--card);border-radius:18px;padding:18px;width:min(520px,100%);max-height:85vh;overflow:auto}
 #dlg .opts{display:grid;gap:8px;margin-top:12px}
+[data-lp]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:context-menu}
+.hint{font-size:13px;color:var(--mut)}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:none;z-index:30;max-width:90vw}
 .spin{width:22px;height:22px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(1turn)}}
@@ -246,7 +248,7 @@ async function place(rec,force){
   saveCard(k);saveState();
   last={...ctx,...result};return last;
 }
-function undo(silent){const u=undoStack.pop();if(!u)return false;S=u.prevS;if(u.prevCard){C[u.id]=u.prevCard;saveCard(u.prevCard)}else{delete C[u.id];save('cards/'+u.id,null)}saveState();if(!silent)toast('Rückgängig gemacht');last=null;return true}
+function undo(silent){const u=undoStack.pop();if(!u)return false;S=u.prevS;if(u.all){C=u.all;persist()}else if(u.prevCard){C[u.id]=u.prevCard;saveCard(u.prevCard)}else{delete C[u.id];save('cards/'+u.id,null)}saveState();if(!silent)toast('Rückgängig gemacht');last=null;return true}
 
 /* ---------- Scryfall ---------- */
 const LANG={EN:'en',DE:'de',FR:'fr',IT:'it',ES:'es',SP:'es',PT:'pt',JP:'ja',JA:'ja',RU:'ru',KO:'ko'};
@@ -408,7 +410,7 @@ function render(){
   if(v==='scan'||!['ordner','bulk','listen','statistik','regeln','suche'].includes(v)){sc.hidden=false;m.hidden=true;
     $('#res').innerHTML=last?destHTML(last):'';
     const recent=Object.values(C).sort((a,b)=>(b.added||0)-(a.added||0)).slice(0,6);
-    $('#recent').innerHTML=recent.length?`<h2>Zuletzt</h2><ul class="log">${recent.map(k=>`<li>${esc(k.printed)} <span class="muted">· ${esc(k.dest==='binder'&&k.qty?'Ordner '+CN[bookOf(k)]:k.dest==='teuer'?'Teuer':k.dest&&k.qty?'Bulk '+CN[boxOf(k)]:'Deck')}</span></li>`).join('')}</ul>`:'';
+    $('#recent').innerHTML=recent.length?`<h2>Zuletzt</h2><ul class="log">${recent.map(k=>`<li data-lp="card:${esc(k.id)}">${esc(k.printed)} <span class="muted">· ${esc(k.dest==='binder'&&k.qty?'Ordner '+CN[bookOf(k)]:k.dest==='teuer'?'Teuer':k.dest&&k.qty?'Bulk '+CN[boxOf(k)]:'Deck')}</span></li>`).join('')}</ul>`:'';
     $('#modeTag').hidden=!S.cfg.collect;return}
   sc.hidden=true;m.hidden=false;
   m.innerHTML=v==='ordner'?vOrdner():v==='bulk'?vBulk():v==='listen'?vListen():v==='statistik'?vStats():v==='suche'?vSuche():vRegeln();
@@ -443,10 +445,10 @@ function vOrdner(){
   for(let b=1;b<=nb;b++){
     const pg=L.pages.filter(p=>p.b===b),cards=pg.reduce((s,p)=>s+p.slots.reduce((t,k)=>t+(k?k.qty:0),0),0),usedSlots=pg.reduce((s,p)=>s+p.slots.filter(Boolean).length,0);
     const cap=(bins[b-1]&&bins[b-1].cap)||S.cfg.cap,sheets=L.use[b-1]||0,free=pg.length*9-usedSlots,rest=(cap-sheets)*9*S.cfg.pps;
-    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Ordner ${esc(CN[selBook])} ${b}</h2>${b===nb?`<button data-full="${b}">Ordner voll → neuer Ordner</button>`:''}</div>
+    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0" data-lp="binder:${selBook}:${b}">Ordner ${esc(CN[selBook])} ${b}</h2>${b===nb?`<button data-full="${b}">Ordner voll → neuer Ordner</button>`:''}</div>
     <div class="info"><div><b>Karten</b>${cards}</div><div><b>Wert</b>${eur(binderValue(L,b))}</div><div><b>Freie Plätze (Puffer)</b>${free}</div><div><b>Blätter</b>${sheets} / ${(bins[b-1]&&bins[b-1].cap)?cap:cap+' (geschätzt)'}</div><div><b>Platz für weitere Blätter</b>${Math.max(0,rest)} Slots</div></div></div>`;
     let lastKey=-1;
-    for(const p of pg){h+=`<div class="page"><h3>Seite ${p.page} · ${esc(regName(p.key))}${p.key!==lastKey?'':''}</h3><div class="slots">${p.slots.map((k,i)=>k?`<div class="slot f"><small>${i+1}</small>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</div>`:`<div class="slot"><small>${i+1}</small>frei</div>`).join('')}</div></div>`;lastKey=p.key}
+    for(const p of pg){h+=`<div class="page"><h3>Seite ${p.page} · ${esc(regName(p.key))}${p.key!==lastKey?'':''}</h3><div class="slots">${p.slots.map((k,i)=>k?`<div class="slot f" data-lp="card:${esc(k.id)}"><small>${i+1}</small>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</div>`:`<div class="slot"><small>${i+1}</small>frei</div>`).join('')}</div></div>`;lastKey=p.key}
     if(!pg.length)h+='<p class="muted">Noch leer.</p>';
   }
   return h;
@@ -456,16 +458,16 @@ function vBulk(){
   let h=`<div class="chips">${BOXES.map(c=>`<button class="chip ${c} ${c===selBox?'on':''}" style="background:var(--${c})" data-box="${c}">${esc(CN[c])}</button>`).join('')}</div>`;
   const nb=Math.max(boxes.length,L.per.length);
   for(let b=1;b<=nb;b++){const arr=L.per[b-1]||[],cnt=arr.reduce((s,k)=>s+k.qty,0),val=arr.reduce((s,k)=>s+k.price*k.qty,0);
-    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Bulk ${esc(CN[selBox])} · Box ${b}</h2>${b===nb?`<button data-boxfull="${b}">Box voll → neue Box</button>`:''}</div>
+    h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0" data-lp="box:${selBox}:${b}">Bulk ${esc(CN[selBox])} · Box ${b}</h2>${b===nb?`<button data-boxfull="${b}">Box voll → neue Box</button>`:''}</div>
     <div class="info"><div><b>Karten</b>${cnt}</div><div><b>Wert</b>${eur(val)}</div></div>
-    ${arr.length?`<table><tbody>${arr.map(k=>{const p=L.pos[k.id];return`<tr><td class="n">${p.n}</td><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">S.${p.page} P.${p.slot}</td></tr>`}).join('')}</tbody></table>`:'<p class="muted">Leer.</p>'}</div>`}
+    ${arr.length?`<table><tbody>${arr.map(k=>{const p=L.pos[k.id];return`<tr data-lp="card:${esc(k.id)}"><td class="n">${p.n}</td><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">S.${p.page} P.${p.slot}</td></tr>`}).join('')}</tbody></table>`:'<p class="muted">Leer.</p>'}</div>`}
   return h;
 }
 function vListen(){
   const t=Object.values(C).filter(k=>k.qty>0&&k.dest==='teuer').sort((a,b)=>b.price-a.price);
-  let h=`<h2>Teuer-Kiste</h2>${t.length?`<table><tbody>${t.map(k=>`<tr><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">${eur(k.price)}</td></tr>`).join('')}</tbody></table><p class="muted">Gesamt ${eur(t.reduce((s,k)=>s+k.price*k.qty,0))}</p>`:'<p class="muted">Noch leer.</p>'}<h2>Decks</h2>`;
+  let h=`<h2>Teuer-Kiste</h2>${t.length?`<table><tbody>${t.map(k=>`<tr data-lp="card:${esc(k.id)}"><td>${esc(k.printed)}${k.qty>1?` ×${k.qty}`:''}</td><td class="n">${eur(k.price)}</td></tr>`).join('')}</tbody></table><p class="muted">Gesamt ${eur(t.reduce((s,k)=>s+k.price*k.qty,0))}</p>`:'<p class="muted">Noch leer.</p>'}<h2>Decks</h2>`;
   if(!S.decks.length)h+='<p class="muted">Noch keine Decks.</p>';
-  for(const d of S.decks){const ks=Object.values(C).filter(k=>k.decks&&k.decks[d]);h+=`<div class="panel"><strong>${esc(d)}</strong> <span class="muted">· ${ks.reduce((s,k)=>s+k.decks[d],0)} Karten · ${eur(ks.reduce((s,k)=>s+k.price*k.decks[d],0))}</span><ul>${ks.map(k=>`<li>${esc(k.printed)}${k.decks[d]>1?` ×${k.decks[d]}`:''}</li>`).join('')}</ul></div>`}
+  for(const d of S.decks){const ks=Object.values(C).filter(k=>k.decks&&k.decks[d]);h+=`<div class="panel"><strong>${esc(d)}</strong> <span class="muted">· ${ks.reduce((s,k)=>s+k.decks[d],0)} Karten · ${eur(ks.reduce((s,k)=>s+k.price*k.decks[d],0))}</span><ul>${ks.map(k=>`<li data-lp="card:${esc(k.id)}">${esc(k.printed)}${k.decks[d]>1?` ×${k.decks[d]}`:''}</li>`).join('')}</ul></div>`}
   return h;
 }
 function statRows(obj,total,colorFn){return Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="st"><span>${esc(n)}</span><div class="bar"><i style="width:${total?v/total*100:0}%;background:${colorFn(n)}"></i></div><span>${v} · ${total?Math.round(v/total*100):0} %</span></div>`).join('')}
@@ -496,6 +498,7 @@ function vRegeln(){const c=S.cfg;
   <div class="row"><button data-a="backup" class="pri">Backup speichern</button><label class="btn" for="imp" style="display:flex;align-items:center;justify-content:center">Backup laden</label><button data-a="csv">CSV-Datei</button></div>
   <p class="muted">${Object.keys(C).length} verschiedene Karten gespeichert.</p></div>
   <div class="panel"><h2 style="margin-top:0">Als App installieren</h2><p class="muted">Android/PC (Chrome, Edge): Knopf unten oder im Browser-Menü „App installieren“. iPhone (Safari): Teilen → „Zum Home-Bildschirm“. Updates kommen automatisch.</p><button data-a="install" class="pri">App installieren</button></div>
+  <p class="hint">Tipp: Karten, Ordner und Boxen lange gedrückt halten, um sie zu entfernen.</p>
   <p class="muted">Kartendaten und Preise: Scryfall (Cardmarket-Trend in Euro). Diese App ist nicht mit Wizards of the Coast verbunden.</p>`}
 
 /* ---------- Suche ---------- */
@@ -528,7 +531,7 @@ function searchHTML(){
   const sug=SQ.q.trim()?res.slice(0,6):[];
   return `${sug.length?`<div class="chips">${sug.map(k=>`<button class="tag" data-sug="${esc(k.printed)}">${esc(k.printed)}${k.printed!==k.name?` <span class="muted">${esc(k.name)}</span>`:''}</button>`).join('')}</div>`:''}
   <p class="muted">${res.length} Treffer · ${n} Karten · ${eur(val)}</p>
-  ${res.length?`<table><tbody>${res.slice(0,300).map(k=>`<tr><td><strong>${esc(k.printed)}</strong>${k.printed!==k.name?`<br><span class="muted">${esc(k.name)}</span>`:''}<br><span class="muted">${esc(loc[k.id]||'')}${Object.keys(k.decks||{}).length?' · Deck: '+esc(Object.keys(k.decks).join(', ')):''}</span></td><td class="n">${esc(k.mv)} MV<br>${esc(RARN[k.rarity]||'')}</td><td class="n">${eur(k.price)}<br>×${copies(k)}</td></tr>`).join('')}</tbody></table>${res.length>300?'<p class="muted">Nur die ersten 300 – Suche weiter eingrenzen.</p>':''}`:'<p class="muted">Keine Karten gefunden.</p>'}`;
+  ${res.length?`<table><tbody>${res.slice(0,300).map(k=>`<tr data-lp="card:${esc(k.id)}"><td><strong>${esc(k.printed)}</strong>${k.printed!==k.name?`<br><span class="muted">${esc(k.name)}</span>`:''}<br><span class="muted">${esc(loc[k.id]||'')}${Object.keys(k.decks||{}).length?' · Deck: '+esc(Object.keys(k.decks).join(', ')):''}</span></td><td class="n">${esc(k.mv)} MV<br>${esc(RARN[k.rarity]||'')}</td><td class="n">${eur(k.price)}<br>×${copies(k)}</td></tr>`).join('')}</tbody></table>${res.length>300?'<p class="muted">Nur die ersten 300 – Suche weiter eingrenzen.</p>':''}`:'<p class="muted">Keine Karten gefunden.</p>'}`;
 }
 function vSuche(){
   const sel=(k,opts)=>`<select data-sq="${k}">${opts.map(([v,l])=>`<option value="${v}" ${SQ[k]===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
@@ -544,6 +547,51 @@ function vSuche(){
 document.addEventListener('input',e=>{if(e.target.id==='sq'){SQ.q=e.target.value;$('#sres').innerHTML=searchHTML()}});
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.sq;if(k){SQ[k]=e.target.value;$('#sres').innerHTML=searchHTML()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sug]');if(b){SQ.q=b.dataset.sug;$('#sq').value=SQ.q;$('#sres').innerHTML=searchHTML()}});
+
+/* ---------- Entfernen per langem Drücken ---------- */
+let lpT=null,lpXY=null,lpFired=false;
+document.addEventListener('pointerdown',e=>{const el=e.target.closest('[data-lp]');if(!el)return;lpFired=false;lpXY=[e.clientX,e.clientY];clearTimeout(lpT);lpT=setTimeout(()=>{lpFired=true;try{navigator.vibrate&&navigator.vibrate(30)}catch(_){}longPress(el.dataset.lp)},550)});
+document.addEventListener('pointermove',e=>{if(lpT&&lpXY&&Math.hypot(e.clientX-lpXY[0],e.clientY-lpXY[1])>12){clearTimeout(lpT);lpT=null}});
+['pointerup','pointercancel','scroll'].forEach(t=>document.addEventListener(t,()=>{clearTimeout(lpT);lpT=null},true));
+document.addEventListener('contextmenu',e=>{if(e.target.closest('[data-lp]'))e.preventDefault()});
+document.addEventListener('click',e=>{if(lpFired){lpFired=false;e.stopPropagation();e.preventDefault()}},true);
+function snapshot(){undoStack.push({all:clone(C),prevS:clone(S)});if(undoStack.length>30)undoStack.shift()}
+function booksBefore(){const m={};for(const c of BOOKS)m[c]=layoutBook(c,C,clone(S.regions[c]||{}));return m}
+async function showMoves(before){
+  const lines=[];for(const c of BOOKS){const a=layoutBook(c,C,clone(S.regions[c]||{}));const ml=moveList(before[c],a);
+    ml.moves.reverse().forEach(m=>lines.push(`${CN[c]}: ${m.k.printed||m.k.name} S.${m.b.page} P.${m.b.slot} → S.${m.a.page} P.${m.a.slot}`));
+    ml.lines.forEach(l=>lines.push(CN[c]+': '+l))}
+  const ans=await dlg('Entfernt',lines.length?'Jetzt umstecken, von vorne nach hinten:':'Nichts umzustecken.',[['ok','Erledigt','pri'],['undo','Rückgängig']],lines.length?`<ol class="moves">${lines.slice(0,60).map(l=>`<li>${esc(l)}</li>`).join('')}</ol>${lines.length>60?`<p class="hint">… und ${lines.length-60} weitere</p>`:''}`:'');
+  if(ans==='undo'){undo();render()}
+}
+async function longPress(ref){
+  const [kind,a,b]=ref.split(':');dialogOpen=true;
+  try{
+    if(kind==='card'){
+      const k=C[a];if(!k)return;const decks=Object.entries(k.decks||{});
+      const opts=[];if(k.qty>1)opts.push(['one','1 Exemplar entfernen']);if(k.qty>0)opts.push(['all',k.qty>1?`Alle ${k.qty} aus der Sammlung entfernen`:'Aus der Sammlung entfernen','pri']);
+      decks.forEach(([d])=>opts.push(['deck:'+d,`Aus Deck „${d}“ entfernen`]));opts.push([null,'Abbrechen']);
+      const ans=await dlg(k.printed,`${k.qty} in der Sammlung${decks.length?', '+decks.map(([d,n])=>`${n} in „${d}“`).join(', '):''}.`,opts);
+      if(!ans)return;const before=booksBefore();snapshot();
+      if(ans==='one')k.qty--;else if(ans==='all')k.qty=0;else if(ans.startsWith('deck:')){const d=ans.slice(5);if(--k.decks[d]<=0)delete k.decks[d]}
+      if(copies(k)<=0)delete C[a];
+      persist();if(last&&last.k.id===a)last=null;render();await showMoves(before);
+    }else if(kind==='binder'||kind==='box'){
+      const c=a,n=+b,list=kind==='binder'?S.binders[c]:S.boxes[c],label=kind==='binder'?`Ordner ${CN[c]} ${n}`:`Bulk ${CN[c]} Box ${n}`;
+      const ids=kind==='binder'?Object.entries(layoutBook(c,C,clone(S.regions[c]||{})).pos).filter(([,p])=>p.b===n).map(([id])=>id):((layoutBox(c,C).per[n-1])||[]).map(k=>k.id);
+      const opts=[];if(list.length>1)opts.push(['keep',`Nur ${kind==='binder'?'Ordner':'Box'} entfernen – Karten rutschen in die anderen`]);
+      if(ids.length)opts.push(['wipe',`${kind==='binder'?'Ordner':'Box'} mit allen ${ids.length} Karten löschen`,'pri']);opts.push([null,'Abbrechen']);
+      if(opts.length===1){await dlg(label,'Leer und der einzige – hier gibt es nichts zu entfernen.',[[null,'OK']]);return}
+      const ans=await dlg(label+' entfernen?',ids.length?`Darin liegen ${ids.length} verschiedene Karten.`:'Der Ordner ist leer.',opts);
+      if(!ans)return;
+      if(ans==='wipe'){const ok=await dlg('Wirklich löschen?',`Alle ${ids.length} Karten aus ${label} werden aus der Datenbank entfernt. Deck-Exemplare bleiben erhalten.`,[['y','Ja, löschen','pri'],[null,'Abbrechen']]);if(!ok)return}
+      const before=booksBefore();snapshot();
+      if(ans==='wipe')for(const id of ids){const k=C[id];k.qty=0;if(copies(k)<=0)delete C[id]}
+      if(list.length>1){list.splice(n-1,1);list[list.length-1]={cap:null}}
+      persist();last=null;render();await showMoves(before);
+    }
+  }finally{dialogOpen=false}
+}
 
 /* ---------- Ereignisse ---------- */
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
