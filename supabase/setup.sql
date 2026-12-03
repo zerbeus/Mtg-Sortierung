@@ -78,6 +78,9 @@ begin
   return code;
 end $$;
 
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.collections, public.members, public.cards to authenticated;
+
 revoke all on function public.create_collection(text, jsonb), public.join_collection(text), public.rotate_invite(uuid) from public, anon;
 grant execute on function public.create_collection(text, jsonb), public.join_collection(text), public.rotate_invite(uuid) to authenticated;
 
