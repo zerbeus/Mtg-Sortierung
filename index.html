@@ -275,8 +275,9 @@ async function withSet(rec){
   return rec;
 }
 async function bySetNum(set,num,lang){
-  set=set.toLowerCase();let en;try{en=await sf(`/cards/${set}/${num}`)}catch(e){return null}
-  let loc=null;if(lang&&lang!=='en'){try{loc=await sf(`/cards/${set}/${num}/${lang}`)}catch(e){}}
+  set=set.toLowerCase();
+  const [en,loc]=await Promise.all([sf(`/cards/${set}/${num}`).catch(()=>null),lang&&lang!=='en'?sf(`/cards/${set}/${num}/${lang}`).catch(()=>null):null]);
+  if(!en)return null;
   return withSet(toRec(en,loc));
 }
 async function byName(q){
@@ -303,7 +304,7 @@ function grab(z,scaleMax){
   const v=$('#vid'),g=$('#guide');const vb=v.getBoundingClientRect(),gb=g.getBoundingClientRect();const vw=v.videoWidth,vh=v.videoHeight;if(!vw)return null;
   const sc=Math.max(vb.width/vw,vb.height/vh),ox=(vb.width-vw*sc)/2,oy=(vb.height-vh*sc)/2;
   const x=(gb.left-vb.left+z[0]*gb.width-ox)/sc,y=(gb.top-vb.top+z[1]*gb.height-oy)/sc,w=(z[2]-z[0])*gb.width/sc,h=(z[3]-z[1])*gb.height/sc;
-  const up=Math.min(scaleMax,1400/w),cv=document.createElement('canvas');cv.width=Math.round(w*up);cv.height=Math.round(h*up);
+  const up=Math.min(scaleMax,(scaleMax>2.7?760:900)/w),cv=document.createElement('canvas');cv.width=Math.round(w*up);cv.height=Math.round(h*up);
   const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(v,x,y,w,h,0,0,cv.width,cv.height);
   const id=cx.getImageData(0,0,cv.width,cv.height),d=id.data;let mn=255,mx=0,sum=0;
   for(let i=0;i<d.length;i+=4){const l=0.3*d[i]+0.59*d[i+1]+0.11*d[i+2];d[i]=l;sum+=l;if(l<mn)mn=l;if(l>mx)mx=l}
@@ -311,10 +312,19 @@ function grab(z,scaleMax){
   for(let i=0;i<d.length;i+=4){let l=(d[i]-mn)*255/rg;if(inv)l=255-l;d[i]=d[i+1]=d[i+2]=l}
   cx.putImageData(id,0,0);return cv;
 }
-async function ocr(cv,codeMode){
-  await worker.setParameters(codeMode?{tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/•.- ',tessedit_pageseg_mode:'6'}:{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'});
-  const r=await worker.recognize(cv);return r.data.text||'';
+// Zwei Erkenner parallel: einer nur für Set/Nummer (schnell, feste Zeichen), einer für den Namen.
+let wTitle=null,ocrReady=null;
+function initOCR(){
+  if(ocrReady)return ocrReady;
+  ocrReady=(async()=>{
+    const [a,b]=await Promise.all([Tesseract.createWorker('eng'),Tesseract.createWorker('deu')]);
+    await a.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/•.- ',tessedit_pageseg_mode:'6'});
+    await b.setParameters({tessedit_pageseg_mode:'7'});
+    worker=a;wTitle=b;
+  })().catch(e=>{ocrReady=null;throw e});
+  return ocrReady;
 }
+async function ocr(cv,codeMode){const w=codeMode?worker:wTitle;const r=await w.recognize(cv);return r.data.text||''}
 function status(t){$('#status').textContent=t}
 async function startCam(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
@@ -325,13 +335,13 @@ async function startCam(){
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.zoom){const z=$('#zoom');z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;z.value=S.cfg.zoom||cap.zoom.min;z.hidden=false;$('.zl').hidden=false;if(S.cfg.zoom)await tr.applyConstraints({advanced:[{zoom:S.cfg.zoom}]})}}catch(e){}
   $('#camStart').hidden=true;$('#torch').hidden=false;
-  if(!worker){status('Lade Texterkennung (einmalig) …');try{worker=await Tesseract.createWorker(['eng','deu'])}catch(e){status('Texterkennung konnte nicht geladen werden. Internet prüfen.');return}}
+  if(!worker){status('Lade Texterkennung …');try{await initOCR()}catch(e){status('Texterkennung konnte nicht geladen werden. Internet prüfen.');return}}
   running=true;status('Karte in den Rahmen halten – unterer Rand ins gelbe Feld.');loop();
 }
 async function loop(){
   if(!running)return;
   if(view()==='scan'&&!busy&&!dialogOpen&&!document.hidden){try{await tick()}catch(e){}}
-  setTimeout(loop,350);
+  setTimeout(loop,60);
 }
 function lev(a,b){const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
 const letters=s=>norm(s).replace(/[^a-z]/g,'');
@@ -349,38 +359,38 @@ async function bestInSet(txt,set,lang){
   return withSet(toRec(en,best.lang!=='en'?best:null));
 }
 async function readTitle(){try{return(await ocr(grab(TZONE,2.5),false)).replace(/[^\p{L}\s,'\-]/gu,' ').replace(/\s+/g,' ').trim()}catch(e){return''}}
+let fails=0;
 async function tick(){
   const cv=grab(ZONE,3);if(!cv)return;
   const p=parseCode(await ocr(cv,true));
-  if(lock){if(!p){if(++misses>=2){lock=null;prevKey=null;status('Bereit – nächste Karte.')}}else{misses=0;if(p.key!==lock&&p.key===prevKey){lock=null}else{prevKey=p.key;return}}}
-  if(!p){prevKey=null;return}
-  if(p.key!==prevKey){prevKey=p.key;status(`Lese … ${p.set} ${p.num}`);return}
+  // Karte gilt erst als weggenommen, wenn der Code mehrmals hintereinander fehlt
+  if(!p){if(lock&&++misses>=3){lock=null;status('Bereit – nächste Karte.')}return}
+  misses=0;
+  if(lock&&p.key===lock.key)return;
   busy=true;status(`Prüfe ${p.set} ${p.num} …`);
-  let rec=null,usedSet=p.set;for(const s of variants(p.set)){rec=await bySetNum(s,p.num,p.lang);if(rec){usedSet=s;break}}
-  const title=await readTitle();
-  if(rec&&simil(title,rec)>=0.6){busy=false;return handle(rec,p.key)}
-  // Nummer passt nicht zum gelesenen Namen: Name im Set suchen
-  status(`Gelesen: „${title||'?'}“ – suche im Set …`);
-  let alt=null;if(title.length>=3){alt=await bestInSet(title,usedSet,p.lang);if(!alt){const g=await byName(title);if(g&&simil(title,g)>=0.75)alt=g}}
+  const lookup=(async()=>{for(const s of variants(p.set)){const r=await bySetNum(s,p.num,p.lang);if(r)return[r,s]}return[null,p.set]})();
+  const [[rec,usedSet],title]=await Promise.all([lookup,readTitle()]);
+  let card=rec&&simil(title,rec)>=0.6?rec:null;
+  if(!card&&title.length>=3){status(`Gelesen: „${title}“ – suche im Set …`);card=await bestInSet(title,usedSet,p.lang);if(!card){const g=await byName(title);if(g&&simil(title,g)>=0.75)card=g}}
   busy=false;
-  if(alt)return handle(alt,p.key);
-  const cand=rec;
-  dialogOpen=true;
-  const ans=await dlg('Karte unsicher erkannt',`Code: ${p.set} ${p.num} → ${cand?cand.printed:'nichts gefunden'}. Gelesener Name: „${title||'nicht lesbar'}“.`,[...(cand?[['ok',`Ja, „${cand.printed}“ stimmt`,'pri']]:[]),['again','Nochmal scannen'],['type','Namen eintippen']]);
+  if(card){fails=0;if(lock&&card.name===lock.name)return;return handle(card,p.key)}
+  if(lock)return;
+  if(++fails<3){status('Karte ruhig halten …');return}
+  fails=0;dialogOpen=true;
+  const ans=await dlg('Karte unsicher erkannt',`Code: ${p.set} ${p.num} → ${rec?rec.printed:'nichts gefunden'}. Gelesener Name: „${title||'nicht lesbar'}“.`,[...(rec?[['ok',`Ja, „${rec.printed}“ stimmt`,'pri']]:[]),['again','Nochmal scannen'],['type','Namen eintippen']]);
   dialogOpen=false;
-  if(ans==='ok')return handle(cand,p.key);
-  prevKey=null;
+  if(ans==='ok')return handle(rec,p.key);
   if(ans==='type'){$('#q').focus();status('Namen eintippen und „Suchen“ tippen.')}else status('Karte ruhig halten, Rahmen ausfüllen.');
 }
 async function handle(rec,key){
   busy=true;dialogOpen=true;
   try{await place(rec)}finally{dialogOpen=false;busy=false}
-  lock=key||'manual';misses=0;prevKey=key||null;beep();announce();render();
+  lock={key:key||'manual',name:rec.name};misses=0;beep();announce();render();
   status('Abgelegt. Karte wegnehmen, dann die nächste drunter halten.');
 }
 function beep(){if(!S.cfg.sound||!actx)return;try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=0.15;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+0.12)}catch(e){}}
 async function readName(){
-  if(!worker||!running){toast('Erst Kamera starten.');return}
+  if(!wTitle||!running){toast('Erst Kamera starten.');return}
   busy=true;status('Lese Kartennamen …');let rec=null;
   try{const cv=grab(TZONE,2.5);const txt=(await ocr(cv,false)).replace(/[^\p{L}\s,'\-]/gu,' ').replace(/\s+/g,' ').trim();status('Gelesen: '+txt);rec=await byName(txt)}catch(e){}
   busy=false;
@@ -583,6 +593,7 @@ window.addEventListener('hashchange',render);
 /* ---------- Start ---------- */
 let installEvt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
+setTimeout(()=>{try{initOCR().catch(()=>{})}catch(e){}},300);
 S=freshState();loadLocal();document.documentElement.style.setProperty('--gs',S.cfg.guide);$('#gsize').value=S.cfg.guide;
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 render();
