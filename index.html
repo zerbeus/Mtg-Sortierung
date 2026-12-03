@@ -80,12 +80,13 @@ label.ck{display:flex;gap:10px;align-items:center;min-height:44px}label.ck input
 #scanv{max-width:900px;margin:0 auto;padding:12px max(4vw,12px) 80px}
 .cambox{position:relative;width:100%;aspect-ratio:3/4;max-height:68vh;background:#000;border-radius:18px;overflow:hidden}
 .cambox video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:88%;aspect-ratio:63/88;border:2px solid rgba(255,255,255,.85);border-radius:4%;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+#guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:calc(var(--gs,.66)*100%);aspect-ratio:63/88;border:2px solid rgba(255,255,255,.85);border-radius:4%;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
 #guide i{position:absolute;border:2px solid #ffd23f;border-radius:4px;background:rgba(255,210,63,.12)}
 #guide .z{left:2%;top:87.5%;width:50%;height:11%}#guide .t{left:5%;top:3%;width:73%;height:6%;border-style:dashed;opacity:.7}
 #status{min-height:1.5em;margin:8px 0;font-weight:600}
 .camctl{position:absolute;inset:auto 10px 10px auto}
 .camctl button{min-height:40px;background:rgba(0,0,0,.55);color:#fff;border-color:transparent}
+.camrow{margin-top:8px}.camrow input[type=range]{min-height:32px;padding:0;accent-color:var(--acc)}
 #camStart{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:80%;max-height:90px;padding:16px 22px}
 
 </style>
@@ -103,6 +104,8 @@ label.ck{display:flex;gap:10px;align-items:center;min-height:44px}label.ck input
     <div id="guide"><i class="t"></i><i class="z"></i></div>
     <button id="camStart" class="big">Kamera starten</button>
     <div class="camctl"><button id="torch" hidden>Licht</button></div>
+  </div>
+  <div class="row camrow"><label class="muted" style="flex:0 0 auto">Rahmen</label><input type="range" id="gsize" min="0.4" max="0.92" step="0.02"><label class="muted zl" style="flex:0 0 auto" hidden>Zoom</label><input type="range" id="zoom" hidden>
   </div>
   <p id="status" class="muted" aria-live="polite">Karte so halten, dass sie den weißen Rahmen füllt. Der untere Rand mit Set-Kürzel und Nummer gehört ins gelbe Feld.</p>
   <div class="row"><button data-a2="name">Name lesen (alte Karten)</button></div>
@@ -125,7 +128,7 @@ const WUBRG=['W','U','B','R','G'];
 const CN={W:'Weiß',U:'Blau',B:'Schwarz',R:'Rot',G:'Grün',M:'Multi/Farblos',C:'Farblos',L:'Länder',T:'Teuer'};
 const BOOKS=['W','U','B','R','G','M'],BOXES=['W','U','B','R','G','M','C','L'];
 const RAR={mythic:0,rare:1,uncommon:2,common:3},RARN={mythic:'Mythic',rare:'Rare',uncommon:'Uncommon',common:'Common'};
-const DEF={minPrice:1,expensive:35,landMax:5,edhTop:2000,pps:2,cap:40,collect:false,voice:false,sound:true};
+const DEF={minPrice:1,expensive:35,landMax:5,edhTop:2000,pps:2,cap:40,collect:false,voice:false,sound:true,guide:0.66,zoom:0};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=n=>(Number(n)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
@@ -320,8 +323,9 @@ async function startCam(){
   catch(e){status('Kamera nicht erlaubt. Bitte in den Browser-Einstellungen freigeben.');return}
   const v=$('#vid');v.srcObject=stream;await v.play().catch(()=>{});
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.zoom){const z=$('#zoom');z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;z.value=S.cfg.zoom||cap.zoom.min;z.hidden=false;$('.zl').hidden=false;if(S.cfg.zoom)await tr.applyConstraints({advanced:[{zoom:S.cfg.zoom}]})}}catch(e){}
   $('#camStart').hidden=true;$('#torch').hidden=false;
-  if(!worker){status('Lade Texterkennung (einmalig) …');try{worker=await Tesseract.createWorker('eng')}catch(e){status('Texterkennung konnte nicht geladen werden. Internet prüfen.');return}}
+  if(!worker){status('Lade Texterkennung (einmalig) …');try{worker=await Tesseract.createWorker(['eng','deu'])}catch(e){status('Texterkennung konnte nicht geladen werden. Internet prüfen.');return}}
   running=true;status('Karte in den Rahmen halten – unterer Rand ins gelbe Feld.');loop();
 }
 async function loop(){
@@ -329,17 +333,44 @@ async function loop(){
   if(view()==='scan'&&!busy&&!dialogOpen&&!document.hidden){try{await tick()}catch(e){}}
   setTimeout(loop,350);
 }
+function lev(a,b){const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+const letters=s=>norm(s).replace(/[^a-z]/g,'');
+function simil(txt,rec){const t=letters(txt);if(t.length<3)return 0;return Math.max(...[rec.printed,String(rec.name).split(' // ')[0]].map(x=>{const b=letters(x);if(!b)return 0;const cut=t.slice(0,b.length+2);return 1-lev(cut,b)/Math.max(cut.length,b.length)}))}
+async function setNames(set,lang){
+  const path=`/cards/search?include_multilingual=true&q=${encodeURIComponent(`set:${set}${lang&&lang!=='en'?' lang:'+lang:''}`)}`;
+  let out=[],next=path;for(let i=0;i<4&&next;i++){let r;try{r=await sf(next)}catch(e){break}out=out.concat(r.data||[]);next=r.has_more&&r.next_page?r.next_page.replace('https://api.scryfall.com',''):null}
+  return out;
+}
+async function bestInSet(txt,set,lang){
+  const list=await setNames(set.toLowerCase(),lang);let best=null,bs=0;
+  for(const c of list){const pn=c.printed_name||(c.card_faces&&c.card_faces[0]&&c.card_faces[0].printed_name)||c.name;const s=simil(txt,{printed:pn,name:c.name});if(s>bs){bs=s;best=c}}
+  if(!best||bs<0.6)return null;
+  let en=best;if(best.lang!=='en'){try{en=await sf(`/cards/${best.set}/${best.collector_number}`)}catch(e){}}
+  return withSet(toRec(en,best.lang!=='en'?best:null));
+}
+async function readTitle(){try{return(await ocr(grab(TZONE,2.5),false)).replace(/[^\p{L}\s,'\-]/gu,' ').replace(/\s+/g,' ').trim()}catch(e){return''}}
 async function tick(){
   const cv=grab(ZONE,3);if(!cv)return;
   const p=parseCode(await ocr(cv,true));
   if(lock){if(!p){if(++misses>=2){lock=null;prevKey=null;status('Bereit – nächste Karte.')}}else{misses=0;if(p.key!==lock&&p.key===prevKey){lock=null}else{prevKey=p.key;return}}}
   if(!p){prevKey=null;return}
   if(p.key!==prevKey){prevKey=p.key;status(`Lese … ${p.set} ${p.num}`);return}
-  busy=true;status(`Suche ${p.set} ${p.num} …`);
-  let rec=null;for(const s of variants(p.set)){rec=await bySetNum(s,p.num,p.lang);if(rec)break}
+  busy=true;status(`Prüfe ${p.set} ${p.num} …`);
+  let rec=null,usedSet=p.set;for(const s of variants(p.set)){rec=await bySetNum(s,p.num,p.lang);if(rec){usedSet=s;break}}
+  const title=await readTitle();
+  if(rec&&simil(title,rec)>=0.6){busy=false;return handle(rec,p.key)}
+  // Nummer passt nicht zum gelesenen Namen: Name im Set suchen
+  status(`Gelesen: „${title||'?'}“ – suche im Set …`);
+  let alt=null;if(title.length>=3){alt=await bestInSet(title,usedSet,p.lang);if(!alt){const g=await byName(title);if(g&&simil(title,g)>=0.75)alt=g}}
   busy=false;
-  if(!rec){status(`${p.set} ${p.num} nicht gefunden – Karte etwas näher oder „Name lesen“.`);prevKey=null;return}
-  await handle(rec,p.key);
+  if(alt)return handle(alt,p.key);
+  const cand=rec;
+  dialogOpen=true;
+  const ans=await dlg('Karte unsicher erkannt',`Code: ${p.set} ${p.num} → ${cand?cand.printed:'nichts gefunden'}. Gelesener Name: „${title||'nicht lesbar'}“.`,[...(cand?[['ok',`Ja, „${cand.printed}“ stimmt`,'pri']]:[]),['again','Nochmal scannen'],['type','Namen eintippen']]);
+  dialogOpen=false;
+  if(ans==='ok')return handle(cand,p.key);
+  prevKey=null;
+  if(ans==='type'){$('#q').focus();status('Namen eintippen und „Suchen“ tippen.')}else status('Karte ruhig halten, Rahmen ausfüllen.');
 }
 async function handle(rec,key){
   busy=true;dialogOpen=true;
@@ -538,6 +569,10 @@ document.addEventListener('change',async e=>{
     if(ok){S={...freshState(),...o.S,cfg:{...DEF,...o.S.cfg}};C=o.C;last=null;undoStack=[];persist();toast('Backup geladen');render()}}
     catch(_){dialogOpen=false;toast('Das ist keine gültige Backup-Datei.')}el.value=''}
 });
+document.addEventListener('input',e=>{
+  if(e.target.id==='gsize'){S.cfg.guide=+e.target.value;document.documentElement.style.setProperty('--gs',S.cfg.guide);persist()}
+  if(e.target.id==='zoom'){S.cfg.zoom=+e.target.value;persist();try{stream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:S.cfg.zoom}]})}catch(_){}}
+});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q'){e.preventDefault();document.querySelector('[data-a2=search]').click()}});
 function announce(){if(!S.cfg.voice||!last)return;try{const el=document.querySelector('.dest');if(!el)return;const u=new SpeechSynthesisUtterance(el.innerText.replace(/\n+/g,'. '));u.lang='de-DE';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(_){}}
 function csv(){const rows=[['Name','Aufgedruckt','Ablage','Farbe','Kategorie','Seltenheit','Manawert','Preis','Anzahl','Decks','Sets']];
@@ -548,7 +583,7 @@ window.addEventListener('hashchange',render);
 /* ---------- Start ---------- */
 let installEvt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
-S=freshState();loadLocal();
+S=freshState();loadLocal();document.documentElement.style.setProperty('--gs',S.cfg.guide);$('#gsize').value=S.cfg.guide;
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 render();
 
