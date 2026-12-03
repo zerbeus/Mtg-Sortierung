@@ -121,6 +121,7 @@ label.ck{display:flex;gap:10px;align-items:center;min-height:44px}label.ck input
 <div id="ov"><div id="dlg" role="dialog" aria-modal="true"></div></div>
 <div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 {
 const CATS=[['pw','Planeswalker'],['cre','Kreaturen'],['sor','Hexereien'],['ins','Spontanzauber'],['enc','Verzauberungen'],['art','Artefakte'],['bat','Battles'],['lnd','Länder']];
@@ -141,7 +142,7 @@ function freshState(){const s={cfg:{...DEF},binders:{},boxes:{},regions:{},decks
 
 /* ---------- Speicher (lokal im Browser) ---------- */
 const KEY='mtg-sortierer-v1';let pt=null;
-function persist(){clearTimeout(pt);pt=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({S,C}))}catch(e){toast('Speichern fehlgeschlagen – bitte Backup machen!')}},250)}
+function persist(){clearTimeout(pt);pt=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({S,C}))}catch(e){toast('Speichern fehlgeschlagen – bitte Backup machen!')}scheduleSync()},250)}
 function loadLocal(){try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&o.S){S={...freshState(),...o.S,cfg:{...DEF,...o.S.cfg}};C=o.C||{};return true}}catch(e){}return false}
 const save=()=>persist(),saveState=()=>persist(),saveCard=()=>persist();
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3500)}
@@ -494,6 +495,7 @@ function vRegeln(){const c=S.cfg;
   <label class="ck"><input type="checkbox" data-cfg="collect" ${c.collect?'checked':''}> Erstbefüllung: nur Ziel zeigen, keine Umsteckliste</label>
   <label class="ck"><input type="checkbox" data-cfg="sound" ${c.sound?'checked':''}> Piepton bei erkannter Karte</label>
   <label class="ck"><input type="checkbox" data-cfg="voice" ${c.voice?'checked':''}> Ziel ansagen</label></div>
+  ${groupPanel()}
   <div class="panel"><h2 style="margin-top:0">Backup &amp; Export</h2><p class="muted">Deine Sammlung liegt nur in diesem Browser. Speichere regelmäßig ein Backup.</p>
   <div class="row"><button data-a="backup" class="pri">Backup speichern</button><label class="btn" for="imp" style="display:flex;align-items:center;justify-content:center">Backup laden</label><button data-a="csv">CSV-Datei</button></div>
   <p class="muted">${Object.keys(C).length} verschiedene Karten gespeichert.</p></div>
@@ -593,6 +595,111 @@ async function longPress(ref){
   }finally{dialogOpen=false}
 }
 
+/* ---------- Gruppen (Supabase) ---------- */
+const SB_URL='https://aoiuonsppzwcrftmidhi.supabase.co',SB_KEY='sb_publishable_g7-K1nekmGZfsuPN4tXkGw_ZYRlgZUE';
+const DEVICE_CFG=['guide','zoom','sound','voice','collect'];
+let sb=null,group=null,synced={cards:{},state:''},syncT=null,syncing=false,syncAgain=false,chan=null,syncInfo='';
+try{group=JSON.parse(localStorage.getItem('mtg-group')||'null');synced=JSON.parse(localStorage.getItem('mtg-synced')||'null')||synced}catch(e){}
+const saveGroupLocal=()=>{try{localStorage.setItem('mtg-group',JSON.stringify(group));localStorage.setItem('mtg-synced',JSON.stringify(synced))}catch(e){}};
+function sharedState(){const s=clone(S);DEVICE_CFG.forEach(k=>delete s.cfg[k]);return s}
+function applyState(remote){const dev={};DEVICE_CFG.forEach(k=>dev[k]=S.cfg[k]);S={...freshState(),...remote,cfg:{...DEF,...(remote.cfg||{}),...dev}}}
+async function client(){
+  if(!window.supabase)throw new Error('Supabase konnte nicht geladen werden (Internet?)');
+  sb=sb||window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'mtg-sb-auth'}});
+  const {data}=await sb.auth.getSession();
+  if(!data.session){const r=await sb.auth.signInAnonymously();if(r.error)throw new Error(/anonymous/i.test(r.error.message)?'In Supabase ist „Allow anonymous sign-ins“ noch nicht eingeschaltet.':r.error.message)}
+  return sb;
+}
+const J=x=>JSON.stringify(x);
+async function fetchAll(cid){
+  const out=[];for(let from=0;;from+=1000){const {data,error}=await sb.from('cards').select('id,data').eq('collection_id',cid).range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)break}
+  return out;
+}
+async function upsertCards(rows){for(let i=0;i<rows.length;i+=400){const {error}=await sb.from('cards').upsert(rows.slice(i,i+400),{onConflict:'collection_id,id'});if(error)throw error}}
+function setInfo(t){syncInfo=t;const el=document.getElementById('syncinfo');if(el)el.textContent=t}
+const hhmm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function scheduleSync(){if(!group)return;clearTimeout(syncT);syncT=setTimeout(pushChanges,700)}
+async function pushChanges(){
+  if(!group)return;if(syncing){syncAgain=true;return}syncing=true;
+  try{await client();const cid=group.id,ups=[],dels=[];
+    for(const id in C){const j=J(C[id]);if(synced.cards[id]!==j)ups.push({collection_id:cid,id,data:C[id],_j:j})}
+    for(const id in synced.cards)if(!C[id])dels.push(id);
+    if(ups.length){await upsertCards(ups.map(({_j,...r})=>r));ups.forEach(r=>synced.cards[r.id]=r._j)}
+    for(let i=0;i<dels.length;i+=200){const part=dels.slice(i,i+200);const {error}=await sb.from('cards').delete().eq('collection_id',cid).in('id',part);if(error)throw error;part.forEach(id=>delete synced.cards[id])}
+    const st=J(sharedState());if(st!==synced.state){const {error}=await sb.from('collections').update({state:sharedState(),updated_at:new Date().toISOString()}).eq('id',cid);if(error)throw error;synced.state=st}
+    saveGroupLocal();setInfo('Synchron · '+hhmm());
+  }catch(e){setInfo('Offline – wird nachgeholt');setTimeout(scheduleSync,15000)}
+  finally{syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}}
+}
+// Abgleich beim Start: pro Karte gewinnt, wer seit dem letzten Abgleich geändert hat
+async function fullSync(){
+  if(!group)return;setInfo('Gleiche ab …');
+  try{await client();const cid=group.id;
+    const {data:col,error}=await sb.from('collections').select('name,invite_code,state').eq('id',cid).maybeSingle();if(error)throw error;
+    if(!col){toast('Du bist nicht mehr in dieser Gruppe.');group=null;saveGroupLocal();render();return}
+    group.name=col.name;group.code=col.invite_code;
+    const remote={};(await fetchAll(cid)).forEach(r=>remote[r.id]=r.data);
+    for(const id of new Set([...Object.keys(remote),...Object.keys(C),...Object.keys(synced.cards)])){
+      const l=C[id],r=remote[id],s=synced.cards[id],lj=l&&J(l),rj=r&&J(r);
+      const localChanged=(lj||null)!==(s||null);
+      if(localChanged)continue;            // eigene, noch nicht hochgeladene Änderung – wird gleich gepusht
+      if(r){C[id]=r;synced.cards[id]=rj}else{delete C[id];delete synced.cards[id]}
+    }
+    const lsj=J(sharedState());if(lsj===synced.state&&col.state&&Object.keys(col.state).length){applyState(col.state);synced.state=J(sharedState())}
+    saveGroupLocal();try{localStorage.setItem(KEY,JSON.stringify({S,C}))}catch(e){}
+    render();await pushChanges();subscribe();
+  }catch(e){setInfo('Offline – wird nachgeholt');setTimeout(fullSync,20000)}
+}
+function subscribe(){
+  if(chan||!group)return;const cid=group.id;
+  chan=sb.channel('col-'+cid)
+   .on('postgres_changes',{event:'*',schema:'public',table:'cards'},p=>{
+     const row=p.new&&p.new.id?p.new:p.old;if(!row||(row.collection_id&&row.collection_id!==cid))return;
+     if(p.eventType==='DELETE'){if(synced.cards[row.id]!==undefined&&C[row.id]&&J(C[row.id])===synced.cards[row.id])delete C[row.id];delete synced.cards[row.id]}
+     else{const j=J(p.new.data);if(synced.cards[row.id]===j&&C[row.id]&&J(C[row.id])===j)return;C[row.id]=p.new.data;synced.cards[row.id]=j}
+     remoteChanged()})
+   .on('postgres_changes',{event:'UPDATE',schema:'public',table:'collections',filter:'id=eq.'+cid},p=>{
+     if(p.new.invite_code)group.code=p.new.invite_code;if(p.new.name)group.name=p.new.name;
+     const j=J(p.new.state);if(j!==synced.state){applyState(p.new.state);synced.state=J(sharedState())}remoteChanged()})
+   .subscribe(st=>{if(st==='SUBSCRIBED')setInfo('Synchron · live')});
+}
+let rcT=null;function remoteChanged(){saveGroupLocal();clearTimeout(rcT);rcT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({S,C}))}catch(e){}if(!dialogOpen)render()},300)}
+async function createGroup(){
+  dialogOpen=true;
+  try{const name=await dlg('Gruppe erstellen','Deine aktuelle Sammlung wird hochgeladen. Andere Geräte treten mit dem Einladungscode bei.',[['__input','Erstellen','pri'],[null,'Abbrechen']],'<input id="gn" placeholder="Name, z. B. Unsere Sammlung" maxlength="60">');
+    if(name===null||name===undefined)return;setInfo('Erstelle Gruppe …');toast('Erstelle Gruppe …');
+    await client();const {data,error}=await sb.rpc('create_collection',{p_name:name||'Meine Sammlung',p_state:sharedState()});if(error)throw error;
+    const row=Array.isArray(data)?data[0]:data;group={id:row.id,name:row.name,code:row.invite_code};synced={cards:{},state:J(sharedState())};saveGroupLocal();
+    await pushChanges();subscribe();render();
+    await dlg('Gruppe erstellt',`Einladungscode: ${group.code}. Auf dem anderen Gerät unter „Regeln“ → „Gruppe beitreten“ eingeben.`,[['ok','OK','pri']]);
+  }catch(e){toast('Fehler: '+(e.message||e))}finally{dialogOpen=false}
+}
+async function joinGroup(){
+  dialogOpen=true;
+  try{const code=await dlg('Gruppe beitreten','Gib den Einladungscode ein. Die Sammlung auf diesem Gerät wird danach durch die der Gruppe ersetzt – vorher ggf. ein Backup speichern.',[['__input','Beitreten','pri'],[null,'Abbrechen']],'<input id="gc" placeholder="z. B. KX7-P2M-4QA" autocapitalize="characters" maxlength="20">');
+    if(!code)return;toast('Trete bei …');
+    await client();const {data:cid,error}=await sb.rpc('join_collection',{p_code:code.toUpperCase().trim()});if(error)throw new Error(/not found/.test(error.message)?'Code nicht gefunden.':error.message);
+    group={id:cid,name:'',code:code.toUpperCase().trim()};C={};S=freshState();synced={cards:{},state:J(sharedState())};last=null;undoStack=[];saveGroupLocal();
+    await fullSync();toast('Beigetreten: '+(group&&group.name||''));
+  }catch(e){toast('Fehler: '+(e.message||e))}finally{dialogOpen=false}
+}
+async function groupAction(a){
+  if(a==='g-create')return createGroup();
+  if(a==='g-join')return joinGroup();
+  if(a==='g-copy'){navigator.clipboard.writeText(group.code).then(()=>toast('Code kopiert')).catch(()=>toast(group.code));return}
+  if(a==='g-rotate'){try{await client();const {data,error}=await sb.rpc('rotate_invite',{cid:group.id});if(error)throw error;group.code=data;saveGroupLocal();render();toast('Neuer Code: '+data)}catch(e){toast('Fehler: '+(e.message||e))}return}
+  if(a==='g-leave'){dialogOpen=true;const ok=await dlg('Gruppe verlassen?','Die Karten bleiben als eigene Kopie auf diesem Gerät, werden aber nicht mehr abgeglichen.',[['y','Verlassen','pri'],[null,'Abbrechen']]);dialogOpen=false;if(!ok)return;
+    try{await client();const {data:u}=await sb.auth.getUser();await sb.from('members').delete().eq('collection_id',group.id).eq('user_id',u.user.id)}catch(e){}
+    try{chan&&sb.removeChannel(chan)}catch(e){}chan=null;group=null;synced={cards:{},state:''};saveGroupLocal();setInfo('');render();return}
+}
+function groupPanel(){
+  if(!group)return `<div class="panel"><h2 style="margin-top:0">Gruppe</h2><p class="muted">Mehrere Geräte teilen sich eine Sammlung. Änderungen erscheinen bei allen nach wenigen Sekunden.</p><div class="row"><button data-a="g-create" class="pri">Gruppe erstellen</button><button data-a="g-join">Gruppe beitreten</button></div></div>`;
+  return `<div class="panel"><h2 style="margin-top:0">Gruppe: ${esc(group.name||'')}</h2><p class="muted">Einladungscode – nur an Leute geben, die mitsortieren dürfen:</p>
+  <p style="font:700 28px/1.1 Inter,sans-serif;letter-spacing:.08em;margin:6px 0 10px">${esc(group.code||'…')}</p>
+  <p class="hint" id="syncinfo">${esc(syncInfo)}</p>
+  <div class="row"><button data-a="g-copy">Code kopieren</button><button data-a="g-rotate">Neuen Code erzeugen</button><button data-a="g-leave">Gruppe verlassen</button></div></div>`;
+}
+
 /* ---------- Ereignisse ---------- */
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 const today=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -608,6 +715,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.boxfull){const c=selBox,L=layoutBox(c,C),b=+t.dataset.boxfull;S.boxes[c][b-1]={cap:(L.per[b-1]||[]).length||1};S.boxes[c].push({cap:null});persist();toast(`Box ${CN[c]} ${b+1} angelegt`);render();return}
   const a=t.dataset.a;if(!a)return;
   if(a==='csv')return csv();
+  if(a&&a.startsWith('g-'))return groupAction(a);
   if(a==='install'){if(installEvt){installEvt.prompt();installEvt=null}else toast('Bitte über das Browser-Menü installieren.');return}
   if(a==='backup'){download(`mtg-backup-${today()}.json`,JSON.stringify({S,C}),'application/json');return}
   if(!last)return;const rec=last.rec;
@@ -645,6 +753,8 @@ setTimeout(()=>{try{initOCR().catch(()=>{})}catch(e){}},300);
 S=freshState();loadLocal();document.documentElement.style.setProperty('--gs',S.cfg.guide);$('#gsize').value=S.cfg.guide;
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 render();
+if(group)setTimeout(fullSync,500);
+window.addEventListener('online',()=>{if(group)fullSync()});
 
 }
 </script>
