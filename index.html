@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#15171c">
 <title>MTG Sortierer</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -451,6 +454,7 @@ function vRegeln(){const c=S.cfg;
   <div class="panel"><h2 style="margin-top:0">Backup &amp; Export</h2><p class="muted">Deine Sammlung liegt nur in diesem Browser. Speichere regelmäßig ein Backup.</p>
   <div class="row"><button data-a="backup" class="pri">Backup speichern</button><label class="btn" for="imp" style="display:flex;align-items:center;justify-content:center">Backup laden</label><button data-a="csv">CSV-Datei</button></div>
   <p class="muted">${Object.keys(C).length} verschiedene Karten gespeichert.</p></div>
+  <div class="panel"><h2 style="margin-top:0">Als App installieren</h2><p class="muted">Android/PC (Chrome, Edge): Knopf unten oder im Browser-Menü „App installieren“. iPhone (Safari): Teilen → „Zum Home-Bildschirm“. Updates kommen automatisch.</p><button data-a="install" class="pri">App installieren</button></div>
   <p class="muted">Kartendaten und Preise: Scryfall (Cardmarket-Trend in Euro). Diese App ist nicht mit Wizards of the Coast verbunden.</p>`}
 
 /* ---------- Suche ---------- */
@@ -515,6 +519,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.boxfull){const c=selBox,L=layoutBox(c,C),b=+t.dataset.boxfull;S.boxes[c][b-1]={cap:(L.per[b-1]||[]).length||1};S.boxes[c].push({cap:null});persist();toast(`Box ${CN[c]} ${b+1} angelegt`);render();return}
   const a=t.dataset.a;if(!a)return;
   if(a==='csv')return csv();
+  if(a==='install'){if(installEvt){installEvt.prompt();installEvt=null}else toast('Bitte über das Browser-Menü installieren.');return}
   if(a==='backup'){download(`mtg-backup-${today()}.json`,JSON.stringify({S,C}),'application/json');return}
   if(!last)return;const rec=last.rec;
   dialogOpen=true;
@@ -541,6 +546,8 @@ function csv(){const rows=[['Name','Aufgedruckt','Ablage','Farbe','Kategorie','S
 window.addEventListener('hashchange',render);
 
 /* ---------- Start ---------- */
+let installEvt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
+try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
 S=freshState();loadLocal();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 render();

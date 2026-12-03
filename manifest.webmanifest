@@ -1,1 +1,15 @@
-{"name":"MTG Sortierer","short_name":"MTG Sort","start_url":"./#scan","display":"standalone","background_color":"#15171c","theme_color":"#15171c"}
+{
+  "name": "MTG Sortierer",
+  "short_name": "MTG Sort",
+  "id": "./",
+  "start_url": "./#scan",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#15171c",
+  "theme_color": "#15171c",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
