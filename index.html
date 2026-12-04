@@ -73,6 +73,10 @@ td.n{text-align:right;white-space:nowrap}
 #dlg .opts{display:grid;gap:8px;margin-top:12px}
 [data-lp]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:context-menu}
 .hint{font-size:13px;color:var(--mut)}
+.qwrap{position:relative;flex:1 1 200px}
+.sugg{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:8;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);overflow:hidden;max-height:60vh;overflow-y:auto}
+.sugg button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-weight:500}
+.sugg button small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:none;z-index:30;max-width:90vw}
 .spin{width:22px;height:22px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(1turn)}}
@@ -111,7 +115,7 @@ label.ck{display:flex;gap:10px;align-items:center;min-height:44px}label.ck input
   </div>
   <p id="status" class="muted" aria-live="polite">Karte so halten, dass sie den weißen Rahmen füllt. Der untere Rand mit Set-Kürzel und Nummer gehört ins gelbe Feld.</p>
   <div class="row"><button data-a2="name">Name lesen (alte Karten)</button></div>
-  <div class="row" style="margin-top:8px"><input id="q" placeholder="Oder Namen eintippen (deutsch/englisch)" autocomplete="off"><button data-a2="search" style="flex:0 0 auto">Suchen</button></div>
+  <div class="row" style="margin-top:8px"><div class="qwrap"><input id="q" placeholder="Oder Namen eintippen (deutsch/englisch)" autocomplete="off" autocorrect="off" spellcheck="false"><div id="sugg" class="sugg" hidden></div></div><button data-a2="search" style="flex:0 0 auto">Suchen</button></div>
   <p id="modeTag" hidden><span class="tag">Erstbefüllung: keine Umsteckliste</span></p>
   <div id="res"></div>
   <div id="recent"></div>
@@ -699,6 +703,39 @@ function groupPanel(){
   <p class="hint" id="syncinfo">${esc(syncInfo)}</p>
   <div class="row"><button data-a="g-copy">Code kopieren</button><button data-a="g-rotate">Neuen Code erzeugen</button><button data-a="g-leave">Gruppe verlassen</button></div></div>`;
 }
+
+/* ---------- Namensvorschläge beim Eintippen ---------- */
+let sugItems=[],sugT=null,sugSeq=0;
+function showSugg(){const box=$('#sugg');if(!sugItems.length){box.hidden=true;box.innerHTML='';return}
+  box.innerHTML=sugItems.map((s,i)=>`<button data-sg="${i}">${esc(s.label)}<small>${esc(s.sub)}</small></button>`).join('');box.hidden=false}
+async function suggest(q){
+  const seq=++sugSeq,nq=norm(q).trim();if(nq.length<2){sugItems=[];showSugg();return}
+  const local=Object.values(C).filter(k=>norm(k.printed).includes(nq)||norm(k.name).includes(nq))
+    .sort((a,b)=>((norm(a.printed).startsWith(nq)||norm(a.name).startsWith(nq))?0:1)-((norm(b.printed).startsWith(nq)||norm(b.name).startsWith(nq))?0:1)).slice(0,4)
+    .map(k=>({label:k.printed,sub:`In deiner Sammlung ×${copies(k)}${k.printed!==k.name?' · '+k.name:''}`,kind:'local',k}));
+  sugItems=local;showSugg();
+  const seen=new Set(local.map(s=>norm(s.k.name)));const more=[];
+  const [ac,ml]=await Promise.all([
+    sf('/cards/autocomplete?q='+encodeURIComponent(q.trim())).catch(()=>null),
+    nq.length>=3?sf('/cards/search?include_multilingual=true&q='+encodeURIComponent(q.trim()+' (lang:de or lang:fr)')).catch(()=>null):null]);
+  if(seq!==sugSeq)return;
+  for(const c of (ml&&ml.data)||[]){const pn=c.printed_name||(c.card_faces&&c.card_faces[0]&&c.card_faces[0].printed_name);if(!pn||seen.has(norm(c.name)))continue;seen.add(norm(c.name));more.push({label:pn,sub:`${c.name} · ${String(c.set).toUpperCase()} · ${c.lang==='de'?'deutsch':'französisch'}`,kind:'print',c});if(more.length>=4)break}
+  for(const n of ((ac&&ac.data)||[]).slice(0,8)){if(seen.has(norm(n)))continue;seen.add(norm(n));more.push({label:n,sub:'englisch',kind:'name',n});if(more.length>=8)break}
+  sugItems=local.concat(more).slice(0,10);showSugg();
+}
+async function pickSugg(i){
+  const s=sugItems[i];if(!s)return;sugItems=[];showSugg();$('#q').value='';$('#q').blur();
+  busy=true;status(`Lade „${s.label}“ …`);let rec=null;
+  try{
+    if(s.kind==='local'){const p=(s.k.prints||[]).slice(-1)[0];if(p&&p.set&&p.num)rec=await bySetNum(p.set,p.num,p.lang);if(!rec)rec=await byName(s.k.name)}
+    else if(s.kind==='print')rec=await bySetNum(s.c.set,s.c.collector_number,s.c.lang);
+    else rec=await withSet(toRec(await sf('/cards/named?exact='+encodeURIComponent(s.n)),null));
+  }catch(e){}
+  busy=false;if(!rec){toast('Karte konnte nicht geladen werden.');status('');return}
+  return handle(rec,null);
+}
+document.addEventListener('input',e=>{if(e.target.id==='q'){clearTimeout(sugT);const v=e.target.value;sugT=setTimeout(()=>suggest(v),220)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sg]');if(b){e.preventDefault();pickSugg(+b.dataset.sg);return}if(!e.target.closest('.qwrap')){sugItems=[];showSugg()}});
 
 /* ---------- Ereignisse ---------- */
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
