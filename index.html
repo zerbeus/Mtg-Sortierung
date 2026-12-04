@@ -70,7 +70,7 @@ td.n{text-align:right;white-space:nowrap}
 #ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:12px}
 #ov.on{display:flex}
 #dlg{background:var(--card);border-radius:18px;padding:18px;width:min(520px,100%);max-height:85vh;overflow:auto}
-#dlg .opts{display:grid;gap:8px;margin-top:12px}
+#dlg .opts{display:grid;gap:8px;margin-top:12px}#dlg .opts button{text-align:left;font-weight:500}#dlg label b{display:block;font-size:12px;color:var(--mut);font-weight:500}
 [data-lp]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:context-menu}
 .hint{font-size:13px;color:var(--mut)}
 .qwrap{position:relative;flex:1 1 200px}
@@ -724,17 +724,27 @@ async function suggest(q){
   sugItems=local.concat(more).slice(0,10);showSugg();
 }
 async function pickSugg(i){
-  const s=sugItems[i];if(!s)return;sugItems=[];showSugg();$('#q').value='';$('#q').blur();
-  busy=true;status(`Lade „${s.label}“ …`);let rec=null;
-  try{
-    if(s.kind==='local'){const p=(s.k.prints||[]).slice(-1)[0];if(p&&p.set&&p.num)rec=await bySetNum(p.set,p.num,p.lang);if(!rec)rec=await byName(s.k.name)}
-    else if(s.kind==='print')rec=await bySetNum(s.c.set,s.c.collector_number,s.c.lang);
-    else rec=await withSet(toRec(await sf('/cards/named?exact='+encodeURIComponent(s.n)),null));
-  }catch(e){}
-  busy=false;if(!rec){toast('Karte konnte nicht geladen werden.');status('');return}
+  const s=sugItems[i];if(!s)return;sugItems=[];showSugg();$('#q').value=s.label;$('#q').blur();
+  const en=s.kind==='local'?s.k.name:s.kind==='print'?s.c.name:s.n;
+  const lang0=s.kind==='print'?s.c.lang:s.kind==='local'?(((s.k.prints||[]).slice(-1)[0]||{}).lang||'de'):'en';
+  status(`Lade Editionen von „${s.label}“ …`);
+  let prints=[];try{const r=await sf('/cards/search?unique=prints&order=released&dir=desc&q='+encodeURIComponent(`!"${en}" game:paper`));prints=(r.data||[]).slice(0,40)}catch(e){}
+  if(!prints.length){try{prints=[await sf('/cards/named?exact='+encodeURIComponent(en))]}catch(e){}}
+  status('');if(!prints.length){toast('Karte nicht gefunden.');return}
+  const own=s.kind==='local'?new Set((s.k.prints||[]).map(p=>p.set+'-'+p.num)):new Set();
+  const langSel=`<label><b>Sprache deiner Karte</b><select id="plang">${[['de','Deutsch'],['en','Englisch'],['fr','Französisch'],['it','Italienisch'],['es','Spanisch'],['ja','Japanisch']].map(([v,l])=>`<option value="${v}" ${v===lang0?'selected':''}>${l}</option>`).join('')}</select></label><p class="hint">Welche Edition hast du? (Set-Kürzel und Nummer stehen unten links auf der Karte)</p>`;
+  const opts=prints.map((c,j)=>{const p=parseFloat(c.prices&&c.prices.eur);const yr=String(c.released_at||'').slice(0,4);
+    return[String(j),`${own.has(String(c.set).toUpperCase()+'-'+c.collector_number)?'★ ':''}${c.set_name} · ${String(c.set).toUpperCase()} #${c.collector_number} · ${yr}${isNaN(p)?'':' · '+eur(p)}`]});
+  opts.push([null,'Abbrechen']);
+  dialogOpen=true;const pick=await dlg(s.label,en!==s.label?en:'',opts,langSel);const lang=($('#plang')||{}).value||lang0;dialogOpen=false;
+  if(pick===null||pick===undefined){$('#q').value='';return}
+  const c=prints[+pick];busy=true;status('Lade …');let rec=null;
+  try{rec=await bySetNum(c.set,c.collector_number,lang)}catch(e){}
+  busy=false;$('#q').value='';
+  if(!rec){toast('Karte konnte nicht geladen werden.');status('');return}
   return handle(rec,null);
 }
-document.addEventListener('input',e=>{if(e.target.id==='q'){clearTimeout(sugT);const v=e.target.value;sugT=setTimeout(()=>suggest(v),220)}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){clearTimeout(sugT);const v=e.target.value;sugT=setTimeout(()=>suggest(v),120)}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sg]');if(b){e.preventDefault();pickSugg(+b.dataset.sg);return}if(!e.target.closest('.qwrap')){sugItems=[];showSugg()}});
 
 /* ---------- Ereignisse ---------- */
